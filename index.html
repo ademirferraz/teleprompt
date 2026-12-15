@@ -1,0 +1,2117 @@
+<!DOCTYPE html>
+<!--
+  TelepromptSimpoles  ·  v8 (mobile)  ·  base: v7.1
+  v8: layout responsivo para celular; botão grande MARCAR (toque, sem tecla Espaço);
+      botão FIXAR (toque numa linha fixa o tempo, equivale ao Shift+clique);
+      Guardar letra abre o compartilhamento do sistema quando disponível (Android/iOS).
+  v7.1: tesourinha passou a DUPLICAR a linha inteira logo abaixo (texto intacto,
+      sem dividir); novo botão "Juntar" faz X + Y = Z numa só linha, textos
+      separados por ", ", a começar no instante de X e a durar até ao fim de Y.
+      Shift+clique numa linha fixa o instante exacto dela no áudio (#tempos).
+  v7: corrigido o desvio entre a letra e a voz. A app ignorava o tempo da
+      primeira linha gravado em #tempos (o instante em que o Cantor entra), e
+      começava a letra em 0:00 — a letra inteira corria adiantada durante a
+      intro (19,1 s na Balada, 43,4 s no Garçom). E o ⚓ Sincronizar agora
+      desloca mesmo a letra: antes, com #tempos, a correcção era anulada.
+  v6: botões "Resolver" (um por música, ou a fila toda) e "Remover tudo".
+      Corrigido: o seletor manual só oferecia 2 das 28 letras — agora oferece
+      todas, e o Resolver liga a letra certa pelo nome, mesmo que difira
+      ("Outra Coisa (Ao Vivo)" acha "Outra Coisa", "O Meu Amor - Teresinha"
+      acha "Teresinha"). Sem letra parecida, ele diz que não encontrou e deixa
+      escolher à mão, em vez de adivinhar.
+  v5: quando a mesma música existe em dois ficheiros (ex.: Balada.mp3 e
+      _vozes\Balada.wav), decide sempre: mp3 na raiz da pasta ganha ao wav.
+  v4: lê o formato real das suas letras — cifra numa linha por cima da letra,
+      títulos como [Segunda Parte] deixados de ser acordes, "#tempos" usado como
+      sincronismo exacto (o badge "N tempos fixos" avisa quando existe).
+  v3: pareamento de letra corrigido (espaço sobrando, acento, caixa);
+      mensagem diz qual .txt foi procurado; seletor para ligar a letra na mão.
+  v2: sem retângulos nem linha de guia; cifra colada em cima da letra;
+      rolagem linha a linha cronometrada pela música; botão Sincronizar.
+
+  Arquivo de trabalho: este é o que você abre.
+  Ao mudar algo, copie para TelepromptSimpolesV-8.html, depois V-9...
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TelepromptSimpoles v8</title>
+<style>
+  :root {
+    --bg: #0b0d12;
+    --panel: #151a23;
+    --line: #2a3140;
+    --text: #e8edf7;
+    --dim: #8894ad;
+    --accent: #ffcc33;
+    --accent-soft: rgba(255, 204, 51, 0.12);
+    --ok: #4ade80;
+    --err: #f87171;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ---------------- Cabeçalho ---------------- */
+  header {
+    flex: 0 0 auto;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    padding: 9px 12px;
+  }
+
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+  .row + .row { margin-top: 9px; }
+
+  .brand {
+    font-weight: 800; letter-spacing: 2px; color: var(--accent);
+    text-transform: uppercase; font-size: 15px; margin-right: 4px;
+  }
+  .ver {
+    font-size: 10px; font-weight: 800; color: #0b0d12; background: var(--accent);
+    border-radius: 4px; padding: 2px 5px; letter-spacing: .5px;
+    align-self: center;
+  }
+
+  button, .filebtn {
+    background: #212938; color: var(--text);
+    border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 13px; font: 600 13px/1 "Segoe UI", sans-serif;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    transition: background .15s, border-color .15s;
+    user-select: none; white-space: nowrap;
+  }
+  button:hover, .filebtn:hover { background: #2b3547; border-color: #3d4759; }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .38; cursor: not-allowed; }
+  button.play { background: #1c6b3a; border-color: #2a8a4f; }
+  button.play:hover { background: #248148; }
+  button.stop { background: #7a2020; border-color: #a32a2a; }
+  button.stop:hover { background: #932a2a; }
+  button.danger { background: #3a2530; border-color: #6b3a4a; color: #e6b8c6; }
+  button.danger:hover { background: #4d2f3d; border-color: #8a4a5f; }
+  button.mini { padding: 5px 9px; font-size: 12px; }
+  .qbtns .mini.fix { color: var(--ok); }
+
+  .filebtn { position: relative; overflow: hidden; }
+  .filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+  .label {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--dim); font-weight: 700;
+  }
+
+  .col { display: flex; flex-direction: column; gap: 2px; }
+
+  .speedbox {
+    display: flex; align-items: center; gap: 6px;
+    background: #1b2231; border: 1px solid var(--line);
+    border-radius: 10px; padding: 5px 7px;
+  }
+  .speedbox .value {
+    min-width: 58px; text-align: center; font-variant-numeric: tabular-nums;
+    font-weight: 700; color: var(--accent); font-size: 13px;
+  }
+
+  input[type=range] {
+    -webkit-appearance: none; appearance: none;
+    width: 96px; background: transparent; cursor: pointer; margin: 0;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 6px; background: #2b3547; border-radius: 3px;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 17px; height: 17px; margin-top: -5.5px; border-radius: 50%;
+    background: var(--accent); border: none; cursor: pointer;
+  }
+  input[type=range]::-moz-range-track {
+    height: 6px; background: #2b3547; border-radius: 3px;
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 17px; height: 17px; border-radius: 50%;
+    background: var(--accent); border: none; cursor: pointer;
+  }
+  input[type=range]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  #muteBtn.mudo { color: var(--err); }
+
+  .spacer { flex: 1 1 auto; }
+
+  .timer {
+    font-family: Consolas, "Courier New", monospace; font-size: 27px;
+    font-weight: 700; font-variant-numeric: tabular-nums;
+    color: var(--accent); letter-spacing: 1px;
+  }
+  .timer small { font-size: 14px; color: var(--dim); }
+
+  .status {
+    font-size: 11px; color: var(--dim);
+    text-transform: uppercase; letter-spacing: 1px; font-weight: 700;
+  }
+  .status.playing { color: var(--ok); }
+  .status.fim { color: var(--err); }
+  .temposBadge {
+    display: none; background: rgba(120, 200, 120, .14); color: var(--ok);
+    border: 1px solid rgba(120, 200, 120, .35); border-radius: 20px;
+    padding: 2px 9px; font-size: 11px; white-space: nowrap;
+  }
+
+  .trackinfo {
+    font-size: 12px; color: var(--dim); max-width: 260px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .trackinfo b { color: var(--text); font-weight: 600; }
+
+  /* ---------------- Palco ---------------- */
+  #stage {
+    position: relative; flex: 1 1 auto; overflow: hidden;
+    background: linear-gradient(180deg, #0e1219 0%, #0b0d12 100%);
+  }
+
+  #content {
+    position: absolute; top: 0; left: 50%;
+    width: min(1080px, 88%);
+    transform: translateX(-50%);
+    will-change: transform;
+  }
+
+  /* Cifra grudada na letra: nada de caixa, nada de linha de guia */
+  .stanza { margin: 0 0 26px; }
+
+  .line {
+    padding: 5px 0; cursor: pointer;
+    border-radius: 6px;
+  }
+  .line:hover { background: rgba(255, 255, 255, .035); }
+
+  .cifra {
+    color: var(--accent); font-weight: 800; font-size: 25px;
+    line-height: 1.05; letter-spacing: 1px;
+    display: flex; align-items: baseline; gap: 16px;
+  }
+  .cifra .c2 { font-size: 19px; opacity: .7; font-weight: 700; }
+
+  .texto {
+    font-size: 27px; line-height: 1.32; font-weight: 500;
+    color: #66718a; margin-top: 1px;
+    white-space: pre-wrap;
+    transition: color .2s, font-weight .2s, text-shadow .2s;
+  }
+
+  .line.ativa .texto {
+    color: #fff; font-weight: 700;
+    text-shadow: 0 0 26px rgba(255, 204, 51, .5);
+  }
+  .line.ativa .cifra {
+    text-shadow: 0 0 20px rgba(255, 204, 51, .45);
+  }
+  .line.ancora { background: rgba(255, 204, 51, .10); }
+
+  /* Modo marcação: linhas já gravadas ficam esverdeadas; a próxima é a ativa. */
+  .line.marcada { background: rgba(64, 200, 120, .10); }
+  .line.marcada .texto { color: #9fb4c9; }
+  #stage.marcando .line.ativa { background: rgba(255, 204, 51, .18); box-shadow: inset 3px 0 0 var(--accent); }
+  .marcaHud {
+    position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+    z-index: 30; background: #10151e; border: 1px solid var(--accent);
+    border-radius: 10px; padding: 10px 16px; color: var(--text);
+    font-size: 14px; line-height: 1.45; box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+    display: none; text-align: center; max-width: 92%;
+  }
+  .marcaHud.show { display: block; }
+  .marcaHud b { color: var(--accent); }
+  button.ativo { background: var(--accent); color: #10151e; }
+
+  .progress { flex: 0 0 auto; height: 5px; background: #1a212d; }
+  .progress > div { height: 100%; width: 0%; background: var(--accent); }
+
+  .dica {
+    font-size: 11px; color: var(--dim); letter-spacing: .3px;
+  }
+  .dica b { color: var(--accent); font-weight: 700; }
+
+  /* ---------------- Mensagem central ---------------- */
+  .msg {
+    position: absolute; inset: 0; z-index: 4;
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 8px; text-align: center;
+    color: var(--dim); padding: 20px; pointer-events: none;
+  }
+  .msg h2 { margin: 0; font-size: 21px; color: var(--text); }
+  .msg p { margin: 0; font-size: 14px; max-width: 520px; }
+
+  /* ---------------- Fila ---------------- */
+  #queuePanel {
+    position: absolute; top: 0; right: 0; bottom: 0; width: 430px; max-width: 92%;
+    background: #10151e; border-left: 1px solid var(--line); z-index: 20;
+    display: flex; flex-direction: column;
+    transform: translateX(100%); transition: transform .22s ease;
+    box-shadow: -12px 0 34px rgba(0, 0, 0, .5);
+  }
+  #queuePanel.aberto { transform: translateX(0); }
+
+  .qhead {
+    display: flex; align-items: center; gap: 8px;
+    padding: 11px 12px; border-bottom: 1px solid var(--line);
+  }
+  .qhead strong { letter-spacing: 1px; text-transform: uppercase; font-size: 13px; }
+  .qhead .spacer { flex: 1; }
+
+  #qList { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; }
+
+  .qrow {
+    display: flex; align-items: center; gap: 9px;
+    padding: 8px 9px; border-radius: 8px; border: 1px solid transparent;
+  }
+  .qrow:hover { background: #182031; }
+  .qrow.atual { background: var(--accent-soft); border-color: var(--accent); }
+  .qrow .qn {
+    width: 24px; flex: 0 0 24px; text-align: center;
+    color: var(--dim); font-weight: 700; font-size: 12px;
+  }
+  .qrow.atual .qn { color: var(--accent); }
+  .qrow .qtxt { flex: 1; min-width: 0; }
+  .qrow .qname {
+    font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .qrow .qpair { font-size: 11px; color: var(--dim); }
+  .qrow .qpair.sem { color: var(--err); }
+
+  .qselect {
+    background: #212938; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 3px 5px; font-size: 11px; max-width: 100%;
+    cursor: pointer;
+  }
+  .qrow .qbtns { display: flex; gap: 3px; flex: 0 0 auto; }
+
+  /* ---------------- Toast ---------------- */
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; z-index: 60;
+    transform: translateX(-50%) translateY(20px);
+    background: #263041; border: 1px solid var(--line); color: var(--text);
+    padding: 10px 18px; border-radius: 10px; font-size: 14px;
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+    max-width: 80vw; text-align: center;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  #stage.drag::after {
+    content: "Solte os arquivos aqui";
+    position: absolute; inset: 12px; z-index: 30;
+    border: 2px dashed var(--accent); border-radius: 14px;
+    background: rgba(11, 13, 18, .78);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--accent); font-size: 20px; font-weight: 700;
+    letter-spacing: 1px; pointer-events: none;
+  }
+
+  /* ---- v8: botões de toque e layout para celular ---- */
+  #tapBtn {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    z-index: 40; padding: 18px 34px; border-radius: 999px; border: none;
+    background: var(--accent); color: #0b0d12; font-size: 20px; font-weight: 800;
+    letter-spacing: 1px; box-shadow: 0 6px 24px rgba(0,0,0,.5); cursor: pointer;
+    -webkit-tap-highlight-color: transparent; user-select: none; touch-action: manipulation;
+  }
+  #tapBtn.ativo { background: #e5484d; color: #fff; }
+  #tapBtn:disabled { opacity: .4; }
+  #fixarBtn { }
+  #fixarBtn.ativo { background: var(--accent); color: #0b0d12; }
+
+  @media (max-width: 820px) {
+    body { font-size: 15px; }
+    header { padding: 8px 10px; }
+    header .row { flex-wrap: wrap; gap: 8px; }
+    header .col { min-width: 0; }
+    header .label { font-size: 10px; }
+    header .brand { font-size: 14px; }
+    #controls, .controls, header .btns { flex-wrap: wrap; gap: 6px; }
+    .filebtn, header button { padding: 10px 12px; font-size: 13px; min-height: 40px; }
+    #content { padding-bottom: 120px; }
+    #queuePanel { width: 100vw; max-width: 100vw; }
+    .temposBadge, #trackInfo { font-size: 12px; }
+    #dica { display: none; }
+    #marcaHud { font-size: 14px; }
+  }
+  @media (max-width: 480px) {
+    #tapBtn { padding: 22px 40px; font-size: 22px; }
+    .filebtn, header button { flex: 1 1 calc(50% - 6px); }
+    #volume, .volume { width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="row">
+    <span class="brand">TelepromptSimpoles</span>
+    <span class="ver">v8 mobile</span>
+
+    <div class="col">
+      <span class="label">1 &middot; Pasta (mp3 + txt)</span>
+      <label class="filebtn" title="Ler todos os .mp3 e .txt de uma pasta">
+        &#128193; Abrir pasta
+        <input type="file" id="dirInput" webkitdirectory multiple />
+      </label>
+    </div>
+
+    <div class="col">
+      <span class="label">2 &middot; M&uacute;sicas</span>
+      <label class="filebtn" title="Enviar um ou vários arquivos de música">
+        &#9835; MP3
+        <input type="file" id="mp3Input" multiple accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac" />
+      </label>
+    </div>
+
+    <div class="col">
+      <span class="label">3 &middot; Letras</span>
+      <label class="filebtn" title="Enviar um ou vários arquivos de letra">
+        &#128196; TXT
+        <input type="file" id="txtInput" multiple accept="text/plain,.txt,.TXT" />
+      </label>
+    </div>
+
+    <div class="speedbox">
+      <span class="label">Volume</span>
+      <button id="muteBtn" title="Silenciar o som">&#128266;</button>
+      <input type="range" id="volume" min="0" max="100" step="1" value="100"
+             aria-label="Volume do MP3" />
+      <span class="value" id="volumeValue">100%</span>
+    </div>
+
+    <div class="speedbox">
+      <span class="label">Velocidade</span>
+      <button id="speedDown" title="Diminuir velocidade do texto">&minus;</button>
+      <span class="value" id="speedValue">1.00x</span>
+      <button id="speedUp" title="Aumentar velocidade do texto">+</button>
+    </div>
+
+    <div class="spacer"></div>
+
+    <div class="timer" id="timer">00:00<small> / 00:00</small></div>
+    <div class="status" id="status">parado</div>
+  <span class="temposBadge" id="temposBadge"></span>
+    <button id="queueBtn">&#9776; Fila <span id="queueCount">(0)</span></button>
+  </div>
+
+  <div class="row">
+    <button id="prevBtn" title="Música anterior" disabled>&#9664;&#9664;</button>
+    <button id="playBtn" class="play" disabled>&#9654; Play</button>
+    <button id="stopBtn" class="stop" disabled>&#9632; Stop</button>
+    <button id="restartBtn" title="Recomeçar do início" disabled>&#8635; Recome&ccedil;ar</button>
+    <button id="nextBtn" title="Próxima música" disabled>&#9654;&#9654;</button>
+    <button id="splitBtn" title="Duplicar a linha que está no ecrã logo abaixo, com o texto intacto (cria um instante a meio caminho para a cópia)" disabled>&#9986; Duplicar</button>
+    <button id="mergeBtn" title="Juntar a linha que está no ecrã com a seguinte numa só: X, Y (começa no instante de X e dura até ao fim de Y)" disabled>&#8853; Juntar</button>
+    <button id="saveTxtBtn" title="Guardar a letra como está no ecrã, já com as linhas duplicadas/juntadas e os tempos novos" disabled>&#11015; Guardar letra</button>
+    <button id="syncBtn" title="Voltar aos tempos gravados no ficheiro (#tempos), desfazendo correções manuais. Para sincronizar a uma linha, clique na linha onde o cantor está. Shift+clique fixa o instante exacto dessa linha no áudio." disabled>&#9875; Sincronizar</button>
+    <button id="marcarBtn" title="Modo marcação: toque a música e carregue em ESPAÇO no início de cada linha para gravar o instante exato (padrão karaokê). No fim grava #tempos no .txt." disabled>&#127919; Marcar</button>
+    <button id="fixarBtn" title="Modo fixar: toque numa linha para fixar o instante exato dela no áudio (equivale ao Shift+clique)">&#128205; Fixar linha</button>
+    <button id="resolveBtn" title="Procurar a letra certa de cada música e arrumar os tempos" disabled>&#10004; Resolver</button>
+    <button id="clearBtn" class="danger" title="Apagar a fila, as letras e o áudio" disabled>&#128465; Remover tudo</button>
+    <span class="trackinfo" id="trackInfo">nenhuma música carregada</span>
+    <span class="dica" id="dica">clique numa letra para marcar o ponto exato · <b>Shift+clique</b> fixa o tempo da linha</span>
+  </div>
+</header>
+
+<div id="stage">
+  <div id="content"></div>
+  <div class="marcaHud" id="marcaHud"></div>
+
+  <div class="msg" id="msg">
+    <h2>TelepromptSimpoles</h2>
+    <p>Abra uma pasta com os <strong>.mp3</strong> e os <strong>.txt</strong> de mesmo nome,
+       ou arraste os arquivos para esta janela.</p>
+  </div>
+
+  <aside id="queuePanel">
+    <div class="qhead">
+      <strong>Fila</strong>
+      <span class="spacer"></span>
+      <button class="mini" id="qResolve" title="Procurar a letra certa de cada música">&#10004; Resolver tudo</button>
+      <button class="mini" id="qClear" title="Apagar tudo: fila, letras e áudio">&#128465; Remover tudo</button>
+      <button class="mini" id="qClose">Fechar</button>
+    </div>
+    <ol id="qList"></ol>
+  </aside>
+</div>
+
+<div class="progress"><div id="progressBar"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ================== Elementos ==================
+  var el = {
+    dirInput: document.getElementById("dirInput"),
+    mp3Input: document.getElementById("mp3Input"),
+    txtInput: document.getElementById("txtInput"),
+    speedUp: document.getElementById("speedUp"),
+    speedDown: document.getElementById("speedDown"),
+    speedValue: document.getElementById("speedValue"),
+    volume: document.getElementById("volume"),
+    volumeValue: document.getElementById("volumeValue"),
+    muteBtn: document.getElementById("muteBtn"),
+    playBtn: document.getElementById("playBtn"),
+    stopBtn: document.getElementById("stopBtn"),
+    restartBtn: document.getElementById("restartBtn"),
+    prevBtn: document.getElementById("prevBtn"),
+    nextBtn: document.getElementById("nextBtn"),
+    timer: document.getElementById("timer"),
+    status: document.getElementById("status"),
+    temposBadge: document.getElementById("temposBadge"),
+    trackInfo: document.getElementById("trackInfo"),
+    stage: document.getElementById("stage"),
+    content: document.getElementById("content"),
+    progressBar: document.getElementById("progressBar"),
+    msg: document.getElementById("msg"),
+    toast: document.getElementById("toast"),
+    queuePanel: document.getElementById("queuePanel"),
+    queueBtn: document.getElementById("queueBtn"),
+    queueCount: document.getElementById("queueCount"),
+    qList: document.getElementById("qList"),
+    qClose: document.getElementById("qClose"),
+    qClear: document.getElementById("qClear"),
+    qResolve: document.getElementById("qResolve"),
+    resolveBtn: document.getElementById("resolveBtn"),
+    clearBtn: document.getElementById("clearBtn"),
+    syncBtn: document.getElementById("syncBtn"),
+    splitBtn: document.getElementById("splitBtn"),
+    mergeBtn: document.getElementById("mergeBtn"),
+    saveTxtBtn: document.getElementById("saveTxtBtn"),
+    marcarBtn: document.getElementById("marcarBtn"),
+    marcaHud: document.getElementById("marcaHud")
+  };
+
+  // ================== Estado ==================
+  var audio = new Audio();
+  audio.preload = "auto";
+
+  var state = {
+    queue: [],        // [{mp3, nome, txt, nomeTxt, url}]
+    txts: {},         // letras guardadas por nome, à espera do mp3 correspondente
+    todasTxts: [],    // todas as letras carregadas, para escolher na mão
+    current: -1,
+    playing: false,
+    iPausa: false,
+    textDone: false,
+    semAudio: false,
+    tidAudio: null,
+    offset: 0,
+    maxOffset: 0,
+    anchorY: 0,
+    speed: 1,
+    lines: [],
+    stanzas: [],
+    pesoTotal: 0,
+    tempos: null,        // instantes exactos de cada linha, vindos de #tempos
+    velocidadeOriginal: 0,
+    iAtual: 0,        // linha do momento
+    ancora: 0,        // linha que vale como ponto zero do cronômetro
+    t0Ref: 0,         // instante da música que corresponde à âncora
+    tRel: 0,          // relógio próprio quando não há música
+    raf: null,
+    last: 0,
+    marcando: false,     // modo de marcação de tempos ligado
+    marcaIdx: 0,         // linha que está a ser marcada agora
+    marcaTempos: []      // instantes já gravados no modo marcação
+  };
+
+  var lastActive = -1;
+
+  // ================== Utilidades ==================
+  function fmtTime(sec) {
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    var m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+    return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s;
+  }
+
+  var toastTimer = null;
+  function toast(text) {
+    el.toast.textContent = text;
+    el.toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.toast.classList.remove("show"); }, 2800);
+  }
+
+  function setStatus(txt, cls) {
+    el.status.textContent = txt;
+    el.status.className = "status" + (cls ? " " + cls : "");
+  }
+
+  // Chave de comparação de nomes: sem acento, sem caixa, sem espaço sobrando.
+  // "Balada.mp3", "balada.TXT" e " Balada .txt " caem na mesma chave.
+  function norm(s) {
+    return String(s)
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[\u00a0\u2007\u202f]/g, " ")   // espaço não separável
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
+  function baseName(fileName) {
+    var m = /^(.*?)\s*(\.[^.\s]+)?$/.exec(String(fileName).trim());
+    return norm(m ? m[1] : fileName);
+  }
+  function ext(fileName) {
+    var m = /\.([^.\s]+)\s*$/.exec(String(fileName));
+    return m ? norm(m[1]) : "";
+  }
+
+  // Pasta onde o ficheiro está: "H:\mp3\Balada.mp3" -> "" ; "_originais_txt\Balada.txt" -> "_originais_txt"
+  function rotaDe(f) {
+    var p = (f && f.webkitRelativePath) || (f && f.name) || "";
+    p = String(p).replace(/\\/g, "/");
+    var i = p.lastIndexOf("/");
+    return i < 0 ? "" : norm(p.slice(0, i));
+  }
+  function nivelDe(f) {
+    var p = ((f && f.webkitRelativePath) || (f && f.name) || "").replace(/\\/g, "/");
+    return (p.match(/\//g) || []).length;
+  }
+  // Nome a mostrar: inclui a subpasta quando o nome é repetido
+  function nomeDe(f) {
+    return (f && f.name) || "";
+  }
+  // Escolhe a letra: prefere a que está na MESMA pasta do mp3, depois a mais rasa.
+  // Assim H:\mp3\Balada.txt ganha de _originais_txt\Balada.txt.
+  function melhorTxt(mp3, lista) {
+    if (!lista || !lista.length) return null;
+    var d = rotaDe(mp3);
+    var iguais = lista.filter(function (t) { return rotaDe(t) === d; });
+    var alvo = iguais.length ? iguais : lista;
+    return alvo.slice().sort(function (a, b) { return nivelDe(a) - nivelDe(b); })[0];
+  }
+
+  // Duas músicas com o mesmo nome base (ex.: Balada.mp3 e _vozes\Balada.wav).
+  // Ganha o mp3; se não houver mp3, ganha o primeiro da lista, na raiz.
+  var PREF_AUDIO = ["mp3", "m4a", "aac", "ogg", "oga", "flac", "opus", "webm", "wav"];
+  function melhorAudio(a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    var ia = PREF_AUDIO.indexOf(ext(a.name)), ib = PREF_AUDIO.indexOf(ext(b.name));
+    if (ia !== ib) return (ia < 0 ? 99 : ia) <= (ib < 0 ? 99 : ib) ? a : b;
+    return nivelDe(a) <= nivelDe(b) ? a : b;
+  }
+
+  // Ordem natural: 2 - x.mp3 vem antes de 10 - x.mp3
+  function naturalCompare(a, b) {
+    var re = /(\d+)|(\D+)/g, x, y;
+    var ax = norm(a).match(re) || [], bx = norm(b).match(re) || [];
+    for (var i = 0; i < Math.min(ax.length, bx.length); i++) {
+      var nx = parseInt(ax[i], 10), ny = parseInt(bx[i], 10);
+      if (!isNaN(nx) && !isNaN(ny)) {
+        if (nx !== ny) return nx - ny;
+      } else if (ax[i] !== bx[i]) {
+        return ax[i] < bx[i] ? -1 : 1;
+      }
+    }
+    return ax.length - bx.length;
+  }
+
+  // Decodifica txt em UTF-8, UTF-16 ou Windows-1252 (ANSI) sem quebrar acento
+  function decodeText(buffer) {
+    var b = new Uint8Array(buffer);
+    if (b.length >= 2 && b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder("utf-16le").decode(b.subarray(2));
+    if (b.length >= 2 && b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder("utf-16be").decode(b.subarray(2));
+    if (b.length >= 3 && b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) {
+      return new TextDecoder("utf-8").decode(b.subarray(3));
+    }
+    var utf8 = new TextDecoder("utf-8").decode(b);
+    if (utf8.indexOf("\uFFFD") >= 0) return new TextDecoder("windows-1252").decode(b);
+    return utf8;
+  }
+
+  // ================== Acordes ==================
+  var RE_CHORD = /^[A-G][#b\u266f\u266d\u00b0\u00ba]?(?:m|min|maj|dim|aug|sus|add|sub|5|6|7|9|11|13|M|b5|omit5|\+|#11)*(?:\/[A-G][#b\u266f\u266d\u00b0\u00ba]?)?$/;
+
+  // Palavras que poderiam ser confundidas com um acorde solto no fim da linha
+  var NAO_ACORDE = {
+    A: 1, O: 1, E: 1, AS: 1, OS: 1, UM: 1, UMA: 1, UNS: 1, NO: 1, NA: 1, NOS: 1, NAS: 1,
+    EU: 1, TU: 1, ELE: 1, ELA: 1, DE: 1, DA: 1, DO: 1, DOS: 1, DAS: 1, EM: 1, NO: 1,
+    LA: 1, LO: 1, SO: 1, SE: 1, TE: 1, TO: 1, TA: 1, AI: 1, VAI: 1, FOI: 1, VEM: 1,
+    AN: 1, AO: 1, OU: 1, JA: 1, NAO: 1, SIM: 1, OI: 1, ATE: 1, DIA: 1, FIM: 1, LEI: 1
+  };
+
+  function ehAcorde(tok) {
+    if (!tok) return false;
+    if (NAO_ACORDE[tok.toUpperCase()]) return false;
+    return RE_CHORD.test(tok);
+  }
+
+  /* Lê uma linha do formato:
+       [Am] Sua ilusão entra em campo no estádio vazio Dm
+     → acorde principal "Am", 2º acorde "Dm", letra "Sua ilusão entra..."   */
+  function parseLinha(bruta) {
+    var linha = bruta.replace(/\s+$/, "");
+    var res = { acordes: [], letra: linha, temChaves: false };
+    var semChaves = linha;
+
+    var re = /^\s*((?:\[[^\]]*\]\s*)+)/.exec(linha);
+    if (re) {
+      // só conta como cifra o que é mesmo acorde: "[Segunda Parte]" é título, não acorde
+      var re2 = /\[([^\]]*)\]/g, m, achados = [];
+      while ((m = re2.exec(re[0]))) {
+        m[1].trim().split(/\s+/).forEach(function (x) {
+          if (x && ehAcorde(x)) achados.push(x);
+        });
+      }
+      if (achados.length) {
+        res.temChaves = true;
+        res.acordes = achados;
+        semChaves = linha.slice(re[0].length);
+        res.letra = semChaves;   // tira os acordes entre colchetes do texto
+      } else {
+        // nenhum acorde válido: é um título entre colchetes, mostra sem eles
+        res.letra = linha.replace(/[\[\]]/g, "").replace(/\s+$/, "");
+      }
+    }
+
+    // Acorde solto no final da linha (só quando a linha já tem acorde no início)
+    if (res.temChaves) {
+      var partes = semChaves.split(/(\s+)/);
+      for (var i = partes.length - 1; i >= 0; i--) {
+        var p = partes[i];
+        if (/^\s+$/.test(p)) continue;
+        if (ehAcorde(p)) {
+          res.acordes.push(p);
+          res.letra = semChaves.slice(0, semChaves.length - p.length).replace(/\s+$/, "");
+        }
+        break;
+      }
+    }
+    return res;
+  }
+
+  /* Linha só com acordes, numa linha por cima da letra (formato das suas letras):
+         [Am]                    Dm
+         Sua ilusão entra em campo no estádio vazio
+     Aqui A, E e O são acordes mesmo sem colchete: numa linha só com A–G não há
+     palavra de letra a confundir. Devolve os acordes, ou null se não for só acordes. */
+  function soAcordes(bruta) {
+    // descarta enfeites comuns: ( E7 Am A7 ) | Am Dm |  ->  E7 Am A7 / Am Dm
+    var s = bruta.replace(/\s+$/, "").replace(/[()\[\]|]/g, " ");
+    if (!s.trim()) return null;
+
+    var saida = [], re = /\S+/g, m;
+    while ((m = re.exec(s))) {
+      var tok = m[0];
+      if (RE_CHORD.test(tok)) saida.push(tok);
+      else return null;   // tem uma palavra que não é acorde
+    }
+    // Numa linha só com A–G não há palavra de letra a confundir, então A, E, D
+    // contam como acorde mesmo sem colchete.
+    return saida.length ? saida : null;
+  }
+
+  // Cabeçalho das letras geradas pela sua ferramenta:  #auto: ...  #tempos: 1=19.06 2=25.34 ...
+  // #tempos dá o instante exacto de cada linha, em segundos — vale mais que qualquer estimativa.
+  function lerCabecalho(texto) {
+    var out = { tempos: [], velocidade: 0, auto: "" };
+    texto.replace(/\r\n?/g, "\n").split("\n").forEach(function (ln) {
+      var l = ln.trim();
+      if (l.indexOf("#") !== 0) return;
+      if (/^#\s*velocidade\s*:\s*(.+)$/i.test(l)) {
+        var v = parseFloat(RegExp.$1.replace(",", "."));
+        if (!isNaN(v)) out.velocidade = v;
+      } else if (/^#\s*auto\s*:\s*(.+)$/i.test(l)) {
+        out.auto = RegExp.$1.trim();
+      } else if (/^#\s*tempos\s*:/i.test(l)) {
+        (RegExp.$1 || l.split(":")[1] || "").replace(/(\d+(?:\.\d+)?)\s*=\s*(\d+(?:\.\d+)?)/g,
+          function (_, n, t) { out.tempos[parseInt(n, 10) - 1] = parseFloat(t); return _; });
+        out.tempos = out.tempos.filter(function (t) { return typeof t === "number" && !isNaN(t); });
+      }
+    });
+    return out;
+  }
+
+  // ================== Letra ==================
+  // Cada linha vira:  cifra em cima + letra embaixo, coladas.
+  // Linhas mais longas "pesam" mais para o cronômetro (se cantar mais tempo).
+  function pesoDaLinha(p) {
+    var letras = (p.letra || "").replace(/\s+/g, " ").trim().length;
+    if (!letras && p.acordes.length) return 10;   // linha só com cifra
+    return letras + 12;
+  }
+
+  function montarLetra(texto) {
+    texto = texto.replace(/\r\n?/g, "\n");
+    var cruas = texto.split("\n");
+
+    // texto de origem, para Duplicar/Juntar poderem reconstruir a letra
+    state.textoBruto = texto;
+
+    // instantes exactos que vêm no cabeçalho da letra (#tempos)
+    var cab = lerCabecalho(texto);
+    state.tempos = cab.tempos.length ? cab.tempos : null;
+    state.velocidadeOriginal = cab.velocidade || 0;
+
+    // avisa se a letra traz os tempos gravados ou se vamos estimar pelo tamanho
+    if (state.tempos) {
+      el.temposBadge.style.display = "inline-block";
+      el.temposBadge.textContent = state.tempos.length + " tempos fixos";
+    } else {
+      el.temposBadge.style.display = "none";
+    }
+
+    el.content.innerHTML = "";
+    state.lines = [];
+    state.stanzas = [];
+
+    var buffer = [];
+    var idxEstrofe = -1;
+    var pendente = null;   // linha de acordes à espera da letra de baixo
+
+    function fecharEstrofe() {
+      if (!buffer.length) return;
+      idxEstrofe++;
+      var box = document.createElement("div");
+      box.className = "stanza";
+      buffer.forEach(function (p) {
+        var div = document.createElement("div");
+        div.className = "line";
+
+        if (p.acordes.length) {
+          var cifra = document.createElement("div");
+          cifra.className = "cifra";
+          cifra.appendChild(document.createTextNode(p.acordes[0]));
+          for (var c = 1; c < p.acordes.length; c++) {
+            var c2 = document.createElement("span");
+            c2.className = "c2";
+            c2.textContent = p.acordes[c];
+            cifra.appendChild(c2);
+          }
+          div.appendChild(cifra);
+        }
+
+        var txt = document.createElement("div");
+        txt.className = "texto";
+        txt.textContent = p.letra || "";
+        div.appendChild(txt);
+
+        box.appendChild(div);
+        state.lines.push({
+          el: div, acordes: p.acordes, letra: p.letra,
+          estrofe: idxEstrofe, top: 0, peso: 0, acum: 0
+        });
+      });
+      el.content.appendChild(box);
+      state.stanzas.push(box);
+      buffer = [];
+    }
+
+    for (var i = 0; i < cruas.length; i++) {
+      var bruta = cruas[i];
+
+      // cabeçalho da ferramenta (#auto, #tempos, #velocidade) não é letra
+      if (/^\s*#/.test(bruta)) continue;
+
+      // linha só com acordes: fica pendente para a letra de baixo
+      var ac = soAcordes(bruta);
+      if (ac) { pendente = ac; continue; }
+
+      if (bruta.trim() === "") { fecharEstrofe(); continue; }
+
+      var p = parseLinha(bruta);
+      if (pendente) { p.acordes = pendente.slice(); pendente = null; }
+      buffer.push(p);
+    }
+    fecharEstrofe();
+
+    // pesos acumulados: o tempo de cada linha sai daqui
+    var total = 0;
+    state.lines.forEach(function (l, k) {
+      l.peso = pesoDaLinha(l);
+      l.acum = total;
+      total += l.peso;
+      l.el.addEventListener("click", function (ev) {
+        if (state.marcando) return;
+        if (ev.shiftKey || fixarToque) fixarTempoLinha(k);
+        else marcarLinha(k);
+      });
+    });
+    state.pesoTotal = total;
+
+    if (!state.lines.length) {
+      el.msg.style.display = "flex";
+      el.msg.querySelector("h2").textContent = "Letra vazia";
+      el.msg.querySelector("p").textContent = "O arquivo .txt não tem nenhuma linha de letra.";
+      return false;
+    }
+    el.msg.style.display = "none";
+    atualizarBotoes();
+    return true;
+  }
+
+  // ================== Medição / pintura ==================
+  function positionAnchor() {
+    var h = el.stage.clientHeight;
+    state.anchorY = Math.round(h * 0.25);
+    el.content.style.paddingTop = state.anchorY + "px";
+    el.content.style.paddingBottom = (h - state.anchorY) + "px";
+  }
+
+  function medir() {
+    positionAnchor();
+    for (var i = 0; i < state.lines.length; i++) {
+      state.lines[i].el.classList.remove("ativa");
+      state.lines[i].el.style.transform = "";
+      state.lines[i].top = state.lines[i].el.offsetTop;
+    }
+    lastActive = -1;
+    state.maxOffset = Math.max(0, el.content.offsetHeight - el.stage.clientHeight);
+    state.offset = Math.min(state.offset, state.maxOffset);
+    pintar();
+  }
+
+  function pintar() {
+    el.content.style.transform = "translateX(-50%) translateY(" + (-state.offset) + "px)";
+
+    if (state.lines.length) {
+      var active = 0;
+      for (var i = 0; i < state.lines.length; i++) {
+        if (state.lines[i].top - state.offset <= state.anchorY + 2) active = i;
+        else break;
+      }
+      if (active !== lastActive) {
+        if (lastActive >= 0 && state.lines[lastActive]) state.lines[lastActive].el.classList.remove("ativa");
+        state.lines[active].el.classList.add("ativa");
+        lastActive = active;
+      }
+    }
+
+    var i2 = state.iAtual;
+    el.progressBar.style.width =
+      (state.lines.length > 1 && i2 >= 0
+        ? (i2 / (state.lines.length - 1)) * 100 : 0) + "%";
+    pintarTimer();
+  }
+
+  // ================== Cronômetro linha a linha ==================
+  // A letra NÃO é uma rolagem contínua: cada linha tem seu tempo, tirado da
+  // duração da música e do peso da linha. Ao chegar no fim do tempo da linha,
+  // ela sobe para a seguinte. Isso é o que faz a cifra cair junto com a letra.
+  function usandoMusica() {
+    return state.current >= 0 && !state.semAudio &&
+           isFinite(audio.duration) && audio.duration > 0;
+  }
+
+  // Duração total que a letra ocupa. Com música, é a música inteira.
+  function duracaoTexto() {
+    if (usandoMusica()) return audio.duration;
+    return state.pesoTotal * 3.0;      // sem música: ~3 s por peso
+  }
+
+  // Instante (em segundos a partir da âncora) em que a linha i começa
+  function inicioDaLinha(i) {
+    var l = state.lines[i];
+    if (!l) return 0;
+    if (state.tempos && state.tempos.length) {
+      // A letra traz os instantes exactos (#tempos) — usamos esses, não estimamos.
+      // Medidos a partir da linha-âncora; o t0Ref (que o Sincronizar pode mudar)
+      // é que diz a que instante essa âncora cai no áudio — assim a correcção
+      // do utilizador desloca a letra toda, em vez de ser anulada.
+      var base = state.tempos.length > 1
+        ? state.tempos[Math.min(state.ancora, state.tempos.length - 1)] : 0;
+
+      var tk;
+      if (state.tempos.length > 1 && i < state.tempos.length) {
+        tk = state.tempos[i];
+      } else {
+        // A letra tem MAIS linhas do que tempos registados (ex.: Oceano 17/20,
+        // O Trem das Onze 35/38). Amontoar as linhas extra todas no último tempo
+        // fazia-as entrar em bloco; em vez disso reparto-as entre o último tempo
+        // conhecido e o fim do áudio.
+        var nt = state.tempos.length;
+        var ult = nt > 1 ? state.tempos[nt - 1] : 0;
+        var sobra = i - (nt - 1);                 // 1, 2, 3… quantas linhas faltam
+        var extras = Math.max(1, state.lines.length - nt);
+        var fim = (usandoMusica() && isFinite(audio.duration) && audio.duration > ult)
+          ? audio.duration : ult + 6 * extras;
+        tk = ult + (fim - ult) * (sobra / (extras + 1));
+      }
+
+      if (typeof tk !== "number" || isNaN(tk)) tk = 0;
+      if (typeof base !== "number" || isNaN(base)) base = 0;
+      return (tk - base) / state.speed;
+    }
+    var base = state.ancora > 0 ? state.lines[state.ancora].acum : 0;
+    return (l.acum - base) / state.pesoTotal * (duracaoTexto() / state.speed);
+  }
+
+  // Tempo que a linha i leva (para a última, o próprio peso)
+  function duracaoDaLinha(i) {
+    var l = state.lines[i];
+    if (!l) return 0;
+    if (state.tempos && state.tempos.length) {
+      var prox = (i + 1 < state.tempos.length) ? state.tempos[i + 1] : null;
+      var fim = prox !== null ? prox : duracaoTexto() / state.speed;
+      // não deixa a linha durar menos que um compasso curto, nem mais que 12 s
+      return Math.min(12, Math.max(0.9, (fim - state.tempos[i]) / state.speed));
+    }
+    return l.peso / state.pesoTotal * (duracaoTexto() / state.speed);
+  }
+
+  function tempoAgora() {
+    if (usandoMusica()) return audio.currentTime - state.t0Ref;
+    return state.tRel;
+  }
+
+  // Calcula a linha do momento e a posição do texto; devolve a linha ativa
+  function cronometrar(dt) {
+    var n = state.lines.length;
+    if (!n) return -1;
+
+    var t = tempoAgora();
+    var i = state.iAtual < 0 ? 0 : state.iAtual;
+
+    while (i < n - 1 && t >= inicioDaLinha(i + 1)) i++;
+    while (i > 0 && t < inicioDaLinha(i)) i--;
+    state.iAtual = i;
+
+    var t0 = inicioDaLinha(i);
+    var dur = Math.max(0.001, duracaoDaLinha(i));
+    var p = (t - t0) / dur;
+    if (p < 0) p = 0;
+    if (p > 1) p = 1;
+
+    // a linha fica parada na posição de leitura e só então sobe para a próxima
+    var f = (p - 0.55) / 0.45;
+    f = f < 0 ? 0 : f > 1 ? 1 : f;
+    f = f * f * (3 - 2 * f);
+
+    var y0 = state.lines[i].top - state.anchorY;
+    var y1 = i < n - 1 ? state.lines[i + 1].top - state.anchorY : y0 + 40;
+    state.offset = y0 + (y1 - y0) * f;
+    return i;
+  }
+
+  // Marca a linha atual como ponto de partida do cronômetro
+  function marcarLinha(i) {
+    if (!state.lines.length) return;
+    i = Math.max(0, Math.min(state.lines.length - 1, i));
+    state.ancora = i;
+    if (usandoMusica()) state.t0Ref = audio.currentTime;
+    state.tRel = 0;
+    state.iAtual = i;
+    state.lines.forEach(function (l, k) { l.el.classList.toggle("ancora", k === i); });
+    cronometrar(0);
+    pintar();
+    toast('Sincronia fixada em "' + (state.lines[i].letra || "linha " + (i + 1)) + '"');
+  }
+
+  // Fixa o instante da linha i no tempo atual do áudio — sincronização precisa,
+  // linha a linha (Shift+click). Actualiza #tempos no texto bruto para guardar
+  // depois com "Guardar letra", tal como a tesourinha (Duplicar) faz ao duplicar.
+  function fixarTempoLinha(i) {
+    if (!state.lines.length || !state.textoBruto) return;
+    i = Math.max(0, Math.min(state.lines.length - 1, i));
+    if (!usandoMusica()) {
+      toast("Preciso do áudio a tocar para fixar o tempo desta linha.");
+      return;
+    }
+    var t = audio.currentTime;
+    // garante a matriz de tempos: preenche lacunas com os valores actuais
+    if (!state.tempos) state.tempos = [];
+    for (var k = state.tempos.length; k <= i; k++) {
+      if (typeof state.tempos[k] !== "number" || isNaN(state.tempos[k])) {
+        state.tempos[k] = k === 0 ? t : (state.tempos[k - 1] || 0) + 2;
+      }
+    }
+    state.tempos[i] = t;
+    // mantém a ordem crescente (sem andar para trás)
+    for (var m = i + 1; m < state.tempos.length; m++) {
+      if (state.tempos[m] <= t) state.tempos[m] = t + 0.3 * (m - i);
+    }
+    var cruas = state.textoBruto.split("\n");
+    escreverTempos(cruas, state.tempos);
+    state.textoBruto = cruas.join("\n");
+    el.temposBadge.style.display = "inline-block";
+    el.temposBadge.textContent = state.tempos.length + " tempos fixos";
+    montarLetra(state.textoBruto);
+    medir();
+    state.ancora = i;
+    state.iAtual = i;
+    state.tRel = 0;
+    state.t0Ref = refDaAncora(state.ancora);
+    state.lines.forEach(function (l, k) { l.el.classList.toggle("ancora", k === i); });
+    state.offset = state.lines[i] ? state.lines[i].top - state.anchorY : 0;
+    cronometrar(0);
+    pintar();
+    toast('Tempo fixado: "' + (state.lines[i].letra || "linha " + (i + 1)) + '" @ ' + fmtTime(t));
+  }
+
+  // ================== Modo marcação ==================
+  // Não se estima velocidade nenhuma: grava-se o instante real de cada linha
+  // enquanto a música toca. O utilizador carrega em ESPAÇO quando o cantor
+  // começa cada linha; a app guarda o currentTime e no fim escreve os #tempos.
+  function marcarAgora() {
+    if (!state.marcando || !state.lines.length) return;
+    if (!usandoMusica()) { toast("Preciso do áudio carregado para marcar os tempos."); return; }
+    if (state.marcaIdx >= state.lines.length) return;
+
+    var t = audio.currentTime;
+    var ant = state.marcaTempos.length ? state.marcaTempos[state.marcaTempos.length - 1] : -1;
+    if (t <= ant) t = ant + 0.05;              // os tempos nunca andam para trás
+    state.marcaTempos.push(t);
+    state.marcaIdx = state.marcaTempos.length;
+
+    if (state.marcaIdx >= state.lines.length) { terminarMarcacao(); return; }
+    atualizarHudMarca();
+    desenharMarcacao();
+  }
+
+  function desfazerMarca() {
+    if (!state.marcando || !state.marcaTempos.length) return;
+    state.marcaTempos.pop();
+    state.marcaIdx = state.marcaTempos.length;
+    atualizarHudMarca();
+    desenharMarcacao();
+  }
+
+  function desenharMarcacao() {
+    if (!state.lines.length) return;
+    var i = Math.min(state.marcaIdx, state.lines.length - 1);
+    state.iAtual = i;
+    state.offset = state.lines[i].top - state.anchorY;
+    if (state.offset < 0) state.offset = 0;
+    state.lines.forEach(function (l, k) { l.el.classList.toggle("marcada", k < state.marcaIdx); });
+    pintar();
+  }
+
+  function atualizarHudMarca() {
+    if (!state.marcando) return;
+    var n = state.lines.length;
+    if (state.marcaIdx >= n) { el.marcaHud.innerHTML = "Marcação concluída: <b>" + n + "</b> tempos."; return; }
+    var prox = state.lines[state.marcaIdx];
+    el.marcaHud.innerHTML =
+      "&#127919; Marcação <b>" + (state.marcaIdx + 1) + "/" + n +
+      "</b> &mdash; carregue <b>ESPAÇO</b> quando começar \u201C" +
+      escapar((prox.letra || "…").slice(0, 44)) +
+      "\u201D &nbsp;·&nbsp; &#8592; volta atrás &nbsp;·&nbsp; <b>Enter</b> termina &nbsp;·&nbsp; <b>Esc</b> cancela";
+  }
+
+  function reporBotaoMarcar(ligado) {
+    el.stage.classList.toggle("marcando", ligado);
+    el.marcaHud.classList.toggle("show", ligado);
+    el.marcarBtn.classList.toggle("ativo", ligado);
+    el.marcarBtn.innerHTML = ligado ? "&#9209; Terminar marcação" : "&#127919; Marcar";
+  }
+
+  function iniciarMarcacao() {
+    if (!state.lines.length) { toast("Escolha uma música com letra primeiro."); return; }
+    if (!usandoMusica()) { toast("Preciso do áudio carregado para marcar."); return; }
+    pararTudo();
+    state.marcando = true;
+    state.marcaIdx = 0;
+    state.marcaTempos = [];
+    audio.currentTime = 0;
+    state.iPausa = false;
+    zerarCronometro(0);
+    state.lines.forEach(function (l) { l.el.classList.remove("marcada"); });
+    reporBotaoMarcar(true);
+    atualizarHudMarca();
+    desenharMarcacao();
+    comecar();
+  }
+
+  function terminarMarcacao() {
+    if (!state.marcando) return;
+    state.marcando = false;
+    pararTudo();
+    reporBotaoMarcar(false);
+    state.lines.forEach(function (l) { l.el.classList.remove("marcada"); });
+
+    if (!state.marcaTempos.length) { toast("Marcação cancelada — nada foi gravado."); return; }
+
+    state.tempos = state.marcaTempos.slice();
+    zerarCronometro(0);
+    if (state.textoBruto) {
+      var cruas = state.textoBruto.split("\n");
+      escreverTempos(cruas, state.tempos);
+      state.textoBruto = cruas.join("\n");
+    }
+    el.temposBadge.style.display = "inline-block";
+    el.temposBadge.textContent = state.tempos.length + " tempos fixos";
+    pintar();
+    atualizarBotoes();
+
+    if (state.tempos.length >= state.lines.length) {
+      toast("Marcação concluída: " + state.tempos.length + " tempos. Guardando o .txt…");
+      guardarLetra();
+    } else {
+      toast("Marcadas " + state.tempos.length + " de " + state.lines.length +
+            " linhas. Clique em \u2B07 Guardar letra para gravar o que marcou.");
+    }
+  }
+
+  function cancelarMarcacao() {
+    if (!state.marcando) return;
+    state.marcando = false;
+    pararTudo();
+    reporBotaoMarcar(false);
+    state.lines.forEach(function (l) { l.el.classList.remove("marcada"); });
+    toast("Marcação cancelada.");
+  }
+
+  function escapar(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function pintarTimer() {
+    var i = state.current;
+    el.timer.innerHTML = fmtTime(audio.currentTime) + "<small> / " + fmtTime(audio.duration) + "</small>";
+    if (i >= 0 && state.queue[i]) {
+      var t = state.queue[i];
+      el.trackInfo.innerHTML = "<b>" + escapar(t.nome) + "</b>" +
+        (t.nomeTxt ? " &nbsp;·&nbsp; " + escapar(t.nomeTxt) : " &nbsp;·&nbsp; <i>sem letra</i>") +
+        " &nbsp;·&nbsp; " + (i + 1) + "/" + state.queue.length;
+    } else {
+      el.trackInfo.textContent = "nenhuma música carregada";
+    }
+  }
+
+// ================== Loop ==================
+  function loop(ts) {
+    if (!state.playing) return;
+    if (!state.last) state.last = ts;
+    var dt = Math.min(0.1, (ts - state.last) / 1000);
+    state.last = ts;
+
+    if (!usandoMusica()) state.tRel += dt;   // sem música, relógio próprio
+
+    if (state.lines.length) {
+      if (state.marcando) {
+        desenharMarcacao();
+      } else {
+        var fim = cronometrar(dt);
+        if (!state.textDone && fim >= state.lines.length - 1 && tempoAgora() >= inicioDaLinha(fim)) {
+          // última linha já começou: deixa a música terminar sozinha
+          state.textDone = true;
+        }
+      }
+    }
+    pintar();
+    state.raf = requestAnimationFrame(loop);
+  }
+
+  // Instante do áudio em que a linha-âncora i é cantada.
+  // Com #tempos, esse instante é o gravado na letra — sem isso a primeira linha
+  // apareceria em 0:00 e a letra inteira correria adiantada durante a intro.
+  function refDaAncora(i) {
+    if (state.tempos && state.tempos.length) {
+      var k = state.tempos.length > 1 ? Math.min(i, state.tempos.length - 1) : 0;
+      if (typeof state.tempos[k] === "number" && !isNaN(state.tempos[k])) return state.tempos[k];
+    }
+    return audio.currentTime || 0;
+  }
+
+  // Zera o cronômetro das linhas (play, stop, recomeçar, troca de música)
+  function zerarCronometro(i) {
+    state.ancora = i || 0;
+    state.iAtual = state.ancora;
+    state.tRel = 0;
+    state.t0Ref = refDaAncora(state.ancora);
+    state.textDone = false;
+    state.offset = 0;
+    if (state.lines.length) {
+      state.lines.forEach(function (l, k) {
+        l.el.classList.remove("ativa");
+        l.el.classList.toggle("ancora", k === state.ancora);
+      });
+    }
+    lastActive = -1;
+  }
+
+  // ================== Duplicar e juntar linhas no ecrã ==================
+  // Tesourinha (Duplicar): NÃO divide o texto — duplica a linha inteira logo
+  // abaixo, com o texto original intacto.
+  // Juntar (soma): X + Y = Z numa única linha, os textos separados por ", ",
+  // começando no instante de X e durando até ao fim de Y (remove-se o instante
+  // de Y; a duração de Z sai do seu instante até ao instante seguinte a Y).
+
+  // onde está, no texto cru, a i-ésima linha de letra? (-1 se não houver)
+  function indiceLinhaCrua(cruas, i) {
+    var n = -1;
+    for (var k = 0; k < cruas.length; k++) {
+      if (/^\s*#/.test(cruas[k])) continue;
+      if (soAcordes(cruas[k])) continue;
+      if (cruas[k].trim() === "") continue;
+      n++;
+      if (n === i) return k;
+    }
+    return -1;
+  }
+
+  // linhas cruas da linha em alvo: cifra isolada por cima (se houver) + a letra
+  function blocoCrua(cruas, alvo) {
+    var ini = alvo;
+    if (ini > 0 && soAcordes(cruas[ini - 1])) ini--;
+    return cruas.slice(ini, alvo + 1);
+  }
+
+  // depois de montarLetra: volta à linha i e repinta no sítio dela
+  function reposicionar(i) {
+    medir();
+    state.ancora = Math.max(0, Math.min(i, state.lines.length - 1));
+    state.iAtual = state.ancora;
+    state.tRel = 0;
+    state.t0Ref = refDaAncora(state.ancora);
+    state.lines.forEach(function (l, k) { l.el.classList.toggle("ancora", k === state.ancora); });
+    state.offset = state.lines.length ? state.lines[state.ancora].top - state.anchorY : 0;
+    cronometrar(0);
+    pintar();
+  }
+
+  function escreverTempos(cruas, tempos) {
+    var linha = "#tempos:";
+    for (var k = 0; k < tempos.length; k++) linha += " " + (k + 1) + "=" + tempos[k].toFixed(2);
+    for (var j = 0; j < cruas.length; j++) {
+      if (/^\s*#\s*tempos\s*:/i.test(cruas[j])) { cruas[j] = linha; return true; }
+    }
+    cruas.unshift(linha);
+    return true;
+  }
+
+  // Tesourinha: duplica a linha i inteira logo abaixo dela, texto intacto.
+  // Com #tempos, a cópia entra a meio caminho entre i e a seguinte; depois,
+  // Shift+clique na cópia fixa o instante exacto em que ela é cantada.
+  function duplicarLinha(i) {
+    if (!state.textoBruto || !state.lines.length) return;
+    i = Math.max(0, Math.min(state.lines.length - 1, i));
+    var cruas = state.textoBruto.split("\n");
+    var alvo = indiceLinhaCrua(cruas, i);
+    if (alvo < 0) return;
+
+    var bloco = blocoCrua(cruas, alvo);
+    for (var k = bloco.length - 1; k >= 0; k--) cruas.splice(alvo + 1, 0, bloco[k]);
+
+    // novo instante a meio caminho entre esta linha e a seguinte (para a cópia)
+    if (state.tempos && state.tempos.length) {
+      var t = state.tempos.slice();
+      var a = t[Math.min(i, t.length - 1)];
+      var b = (i + 1 < t.length) ? t[i + 1] : a + 2;
+      t.splice(i + 1, 0, (a + b) / 2);
+      escreverTempos(cruas, t);
+    }
+
+    state.textoBruto = cruas.join("\n");
+    if (montarLetra(state.textoBruto)) {
+      reposicionar(i);
+      toast('Linha duplicada: "' + ((state.lines[i] && state.lines[i].letra) || "").slice(0, 40) + '"');
+    }
+  }
+
+  // Soma X + Y = Z: os textos de X e Y concatenados com ", " numa só linha.
+  // Z começa no instante de X e dura até ao fim de Y: remove-se o instante de
+  // Y (tempos[i+1]) e a duração de Z vai de tempos[i] ao instante seguinte a Y.
+  function juntarLinhas(i) {
+    if (!state.textoBruto || !state.lines.length) return;
+    i = Math.max(0, Math.min(state.lines.length - 1, i));
+    if (i >= state.lines.length - 1) { toast("Não há linha seguinte para juntar a esta."); return; }
+
+    var cruas = state.textoBruto.split("\n");
+    var alvoX = indiceLinhaCrua(cruas, i);
+    var alvoY = indiceLinhaCrua(cruas, i + 1);
+    if (alvoX < 0 || alvoY < 0) return;
+
+    var px = parseLinha(cruas[alvoX]);
+    var py = parseLinha(cruas[alvoY]);
+    var txtX = px.letra.replace(/^\s+/, "").replace(/\s+$/, "");
+    var txtY = py.letra.replace(/^\s+/, "").replace(/\s+$/, "");
+    if (!txtX || !txtY) { toast("Uma das linhas está vazia — nada para juntar."); return; }
+
+    // acordes de X e de Y (cifra por cima e inline) passam para o início de Z
+    var acordes = [];
+    if (alvoX > 0 && soAcordes(cruas[alvoX - 1])) acordes = acordes.concat(soAcordes(cruas[alvoX - 1]));
+    acordes = acordes.concat(px.acordes);
+    for (var k = alvoX + 1; k < alvoY; k++) {
+      var ac = soAcordes(cruas[k]);
+      if (ac) acordes = acordes.concat(ac);
+    }
+    acordes = acordes.concat(py.acordes);
+
+    var juntada = (acordes.length ? acordes.map(function (a) { return "[" + a + "]"; }).join(" ") + " " : "") +
+      txtX + ", " + txtY;
+
+    // Z substitui X e Y: sai tudo o que está entre elas (cifra de Y,
+    // separadores) e a cifra por cima de X, já incorporada em Z acima
+    for (var m = alvoY; m > alvoX; m--) cruas.splice(m, 1);
+    cruas[alvoX] = juntada;
+    if (alvoX > 0 && soAcordes(cruas[alvoX - 1])) cruas.splice(alvoX - 1, 1);
+
+    // sai o instante de Y: Z fica de início de X até ao fim de Y
+    if (state.tempos && state.tempos.length) {
+      var t = state.tempos.slice();
+      if (i + 1 < t.length) t.splice(i + 1, 1);
+      escreverTempos(cruas, t);
+    }
+
+    state.textoBruto = cruas.join("\n");
+    if (montarLetra(state.textoBruto)) {
+      reposicionar(i);
+      toast('Linhas juntadas: "' + ((state.lines[i] && state.lines[i].letra) || "").slice(0, 48) + '"');
+    }
+  }
+
+  // ================== Fila ==================
+  function temLetra() { return state.lines.length > 0; }
+
+  function atualizarBotoes() {
+    var tem = state.queue.length > 0;
+    el.playBtn.disabled = !tem;
+    el.stopBtn.disabled = !tem;
+    el.restartBtn.disabled = !tem;
+    el.prevBtn.disabled = !tem;
+    el.nextBtn.disabled = !tem;
+    el.syncBtn.disabled = !tem;
+    el.marcarBtn.disabled = !tem || !state.lines.length;
+    el.splitBtn.disabled = !tem || !state.textoBruto;
+    el.mergeBtn.disabled = !tem || !state.textoBruto;
+    el.saveTxtBtn.disabled = !tem || !state.textoBruto;
+    el.resolveBtn.disabled = !tem;
+    el.clearBtn.disabled = !tem;
+    el.qResolve.disabled = !tem;
+    el.queueCount.textContent = "(" + state.queue.length + ")";
+  }
+
+  function montarFila() {
+    el.qList.innerHTML = "";
+    state.queue.forEach(function (item, i) {
+      var li = document.createElement("li");
+      li.className = "qrow" + (i === state.current ? " atual" : "");
+
+      var n = document.createElement("span");
+      n.className = "qn";
+      n.textContent = i + 1;
+      li.appendChild(n);
+
+      var mid = document.createElement("div");
+      mid.className = "qtxt";
+      var nm = document.createElement("div");
+      nm.className = "qname";
+      nm.textContent = item.nome;
+      nm.title = item.nome;
+      var pr = document.createElement("div");
+      pr.className = "qpair" + (item.nomeTxt ? "" : " sem");
+      mid.appendChild(nm);
+
+      // Sem letra: mostra um seletor com todas as letras carregadas
+      if (item.nomeTxt) {
+        pr.textContent = item.nomeTxt;
+      } else if (state.todasTxts.length) {
+        pr.className = "qpair";
+        var sel = document.createElement("select");
+        sel.className = "qselect";
+        sel.title = "Escolher a letra desta música";
+        var opt0 = document.createElement("option");
+        opt0.value = "";
+        opt0.textContent = "▼ escolher letra...";
+        sel.appendChild(opt0);
+        // nomes repetidos em subpastas diferentes precisam ser distinguidos
+        var conta = {};
+        state.todasTxts.forEach(function (t) { conta[t.name] = (conta[t.name] || 0) + 1; });
+        state.todasTxts.forEach(function (t) {
+          var o = document.createElement("option");
+          o.value = rotaDe(t) + "|||" + t.name;
+          o.textContent = conta[t.name] > 1 ? t.name + "  ▸ " + (rotaDe(t) || "raiz") : t.name;
+          if (baseName(t.name) === baseName(item.nome)) o.textContent += "  (mesmo nome)";
+          sel.appendChild(o);
+        });
+        sel.addEventListener("change", function () {
+          if (sel.value) {
+            var p = sel.value.split("|||");
+            toast('Letra "' + p[1] + '" ligada a ' + item.nome +
+              (p[0] ? "  (de " + p[0] + ")" : ""));
+          }
+          escolherLetra(i, sel.value);
+        });
+        sel.addEventListener("click", function (e) { e.stopPropagation(); });
+        pr.appendChild(sel);
+      } else {
+        pr.textContent = "sem letra — nenhum .txt carregado";
+      }
+      mid.appendChild(pr);
+      li.appendChild(mid);
+
+      var btns = document.createElement("div");
+      btns.className = "qbtns";
+      var bFix = botaoMini("✓", "Procurar a letra certa desta música", function () { resolverUm(i); });
+      bFix.classList.add("fix");
+      btns.appendChild(bFix);
+      btns.appendChild(botaoMini("▲", "Mover para cima", function () { mover(i, -1); }));
+      btns.appendChild(botaoMini("▼", "Mover para baixo", function () { mover(i, 1); }));
+      btns.appendChild(botaoMini("×", "Remover", function () { remover(i); }));
+      li.appendChild(btns);
+
+      li.addEventListener("click", function (e) {
+        if (e.target.closest("button")) return;
+        irPara(i, state.playing);
+      });
+
+      el.qList.appendChild(li);
+    });
+  }
+
+  // ================== Resolver ==================
+  /* Palavras que não dizem nada: "Sem Fantasia" e "Sem Compromisso" partilham
+     "sem", mas são músicas diferentes. Só contam as palavras que identificam. */
+  var PARADAS = ("de da do dos das a as o os e que para com sem na nas no nos em por " +
+    "um uma uns umas la ai ta to teu tua meu minha nosso nossa mais mas se foi ser " +
+    "the of and my i you to in on at it").split(" ");
+
+  /* Pontua o quanto um .txt serve para uma música. 100 = nome igual.
+     Aceita "Balada (Ao Vivo)" para "Balada", "Evidencias" para "Evidências",
+     e nome com palavras em comum, como "O Meu Amor - Teresinha" x "Teresinha". */
+  function pontuar(musica, letra) {
+    var a = baseName(musica.nome), b = baseName(letra.name);
+    if (a === b) return 100;
+    // sem acentos, só letras e números
+    var sa = a.replace(/[^a-z0-9]/g, ""), sb = b.replace(/[^a-z0-9]/g, "");
+    if (sa && sa === sb) return 96;
+    // "Balada" dentro de "Balada (Ao Vivo)"
+    if (sa.length >= 4 && sb.length >= 4 && (sa.indexOf(sb) >= 0 || sb.indexOf(sa) >= 0)) return 82;
+
+    var pa = a.split(/[^a-z0-9]+/).filter(function (x) {
+      return x.length >= 3 && PARADAS.indexOf(x) < 0;
+    });
+    var pb = b.split(/[^a-z0-9]+/).filter(function (x) {
+      return x.length >= 3 && PARADAS.indexOf(x) < 0;
+    });
+    if (!pa.length || !pb.length) return 0;
+    var comuns = 0;
+    pa.forEach(function (x) { if (pb.indexOf(x) >= 0) comuns++; });
+    if (!comuns) return 0;
+    return 55 + 14 * comuns - Math.abs(pa.length - pb.length);
+  }
+
+  // Procura a melhor letra para a música i. Devolve o texto do que aconteceu.
+  function resolverUm(i) {
+    var it = state.queue[i];
+    if (!it) return "";
+    if (!state.todasTxts.length) {
+      toast("Nenhum .txt carregado — abra a pasta das letras");
+      return "sem .txt carregados";
+    }
+
+    var d = rotaDe(it.mp3);
+    var melhor = null, melhorPonto = 0, igualPonto = 0;
+    state.todasTxts.forEach(function (t) {
+      var p = pontuar(it, t);
+      // letra na mesma pasta do mp3 desempata a favor
+      if (rotaDe(t) === d) p += 2;
+      if (p > melhorPonto) { melhorPonto = p; melhor = t; igualPonto = p; }
+    });
+
+    if (!melhor || melhorPonto < 60) {
+      toast(it.nome + ": nenhuma letra parecida. Escolha na mão na Fila.");
+      return "nenhuma letra parecida";
+    }
+
+    var msg;
+    if (it.nomeTxt === melhor.name) {
+      msg = it.nome + ": letra já está certa (" + melhor.name + ")";
+    } else {
+      var trocou = !!it.nomeTxt;
+      it.txt = melhor;
+      it.nomeTxt = nomeDe(melhor);
+      msg = it.nome + (trocou ? ": letra trocada para " : ": letra ligada ") + melhor.name;
+    }
+
+    // avança para a letra seguinte, se esta já estiver a ser usada por outra música
+    var outras = state.queue.filter(function (q, k) {
+      return k !== i && q.nomeTxt === nomeDe(melhor);
+    });
+    if (outras.length) {
+      msg += " · partilhada com " + outras.length + " música(s)";
+    }
+
+    montarFila();
+    if (state.current === i) carregar(i, state.playing);
+    toast(msg);
+    return msg;
+  }
+
+  // Resolve a fila inteira e diz o resumo
+  function resolverTudo() {
+    if (!state.queue.length) { toast("A fila está vazia"); return; }
+    var novas = 0, iguais = 0, semAcheio = 0, msgs = [];
+    state.queue.forEach(function (q, i) {
+      var antes = q.nomeTxt;
+      var m = resolverUm(i);
+      if (/letra já está certa/.test(m)) iguais++;
+      else if (/letra (trocada|ligada)/.test(m)) { novas++; msgs.push(m); }
+      else semAcheio++;
+    });
+    var fim = novas + iguais + semAcheio + "/" + state.queue.length + " resolvidas";
+    if (novas) fim += " · " + novas + (novas === 1 ? " letra ligada" : " letra(s) ligada(s)");
+    if (iguais) fim += " · " + iguais + (iguais === 1 ? " já estava certa" : " já estavam certas");
+    if (semAcheio) fim += " · " + semAcheio + (semAcheio === 1 ? " sem letra parecida" : " sem letra parecida");
+    toast(fim);
+  }
+
+  function botaoMini(txt, title, fn) {
+    var b = document.createElement("button");
+    b.className = "mini";
+    b.textContent = txt;
+    b.title = title;
+    b.addEventListener("click", fn);
+    return b;
+  }
+
+  function mover(i, dir) {
+    var j = i + dir;
+    if (j < 0 || j >= state.queue.length) return;
+    var tmp = state.queue[i];
+    state.queue[i] = state.queue[j];
+    state.queue[j] = tmp;
+    if (state.current === i) state.current = j;
+    else if (state.current === j) state.current = i;
+    montarFila();
+  }
+
+  function remover(i) {
+    var eraAtual = state.current === i;
+    var wasPlaying = state.playing;
+    if (state.queue[i].url) URL.revokeObjectURL(state.queue[i].url);
+    state.queue.splice(i, 1);
+    if (!state.queue.length) {
+      state.current = -1;
+      pararTudo();
+    } else if (eraAtual) {
+      state.current = Math.min(i, state.queue.length - 1);
+      carregar(state.current, wasPlaying);
+    } else if (state.current > i) {
+      state.current--;
+    }
+    montarFila();
+    atualizarBotoes();
+  }
+
+  function limpar() {
+    pararTudo();
+    clearTimeout(state.tidAudio);
+    state.queue.forEach(function (q) { if (q.url) URL.revokeObjectURL(q.url); });
+    state.queue = [];
+    state.txts = {};
+    state.todasTxts = [];
+    state.current = -1;
+    state.lines = [];
+    state.stanzas = [];
+    state.pesoTotal = 0;
+    state.iAtual = 0;
+    state.ancora = 0;
+    el.content.innerHTML = "";
+    setStatus("parado");
+    el.msg.style.display = "flex";
+    el.msg.querySelector("h2").textContent = "TelepromptSimpoles";
+    el.msg.querySelector("p").innerHTML = "Abra uma pasta com os <strong>.mp3</strong> e os " +
+      "<strong>.txt</strong> de mesmo nome, ou arraste os arquivos para esta janela.";
+    montarFila();
+    atualizarBotoes();
+    pintarTimer();
+  }
+
+  // Recebe uma lista de arquivos (de qualquer origem) e monta a fila
+  function adicionarArquivos(fileList) {
+    var arquivos = Array.prototype.slice.call(fileList || []);
+    if (!arquivos.length) return;
+
+    var mp3s = arquivos.filter(function (f) {
+      return ["mp3", "wav", "m4a", "aac", "ogg", "oga", "flac", "opus", "webm"].indexOf(ext(f.name)) >= 0;
+    });
+    var txts = arquivos.filter(function (f) { return ext(f.name) === "txt"; });
+
+    // índice de .txt por nome, para parear com o mp3 de mesmo nome
+    var mapa = {};
+    txts.forEach(function (f) {
+      var k = baseName(f.name);
+      (mapa[k] = mapa[k] || []).push(f);
+      // guarda todas as letras, para escolher na mão depois.
+      // Só evita repetir a MESMA letra (mesma pasta + mesmo nome) se a pasta
+      // for escolhida outra vez — nunca descarta letras diferentes.
+      var id = rotaDe(f) + "/" + f.name;
+      if (!state.todasTxts.some(function (t) { return rotaDe(t) + "/" + t.name === id; })) {
+        state.todasTxts.push(f);
+      }
+    });
+
+    // letras enviadas antes da música ficam guardadas esperando o par
+    Object.keys(mapa).forEach(function (k) { state.txts[k] = mapa[k]; });
+
+    // completa a letra de itens que já estão na fila
+    state.queue.forEach(function (q) {
+      if (!q.txt) {
+        var t = melhorTxt(q.mp3, mapa[baseName(q.nome)] || state.txts[baseName(q.nome)]);
+        if (t) { q.txt = t; q.nomeTxt = nomeDe(t); }
+      }
+    });
+
+    var trocados = [];
+    var ignorados = 0;
+    var trocouAtual = false;
+    mp3s.forEach(function (f) {
+      var k = baseName(f.name);
+      var txt = melhorTxt(f, mapa[k] || state.txts[k]);
+      var existente = state.queue.filter(function (q) { return baseName(q.nome) === k; })[0];
+      if (existente) {
+        if (!existente.txt && txt) { existente.txt = txt; existente.nomeTxt = nomeDe(txt); }
+        // mesma música com dois nomes de ficheiro: fica a melhor (mp3 vence wav)
+        var melhor = melhorAudio(existente.mp3, f);
+        if (melhor !== existente.mp3) {
+          trocados.push(existente.nome + " -> " + melhor.name);
+          if (existente.url) URL.revokeObjectURL(existente.url);
+          if (state.current >= 0 && state.queue[state.current] === existente) trocouAtual = true;
+          existente.mp3 = melhor;
+          existente.nome = melhor.name;
+          existente.url = null;
+        } else {
+          ignorados++;
+        }
+        return;
+      }
+      state.queue.push({
+        mp3: f,
+        nome: f.name,
+        txt: txt,
+        nomeTxt: txt ? nomeDe(txt) : null,
+        url: null
+      });
+    });
+
+    state.queue.sort(function (a, b) { return naturalCompare(a.nome, b.nome); });
+
+    var semLetra = state.queue.filter(function (q) { return !q.txt; }).length;
+    toast(mp3s.length + " música(s) na fila" +
+      (semLetra ? " · " + semLetra + " sem letra" : " · todas com letra") +
+      (mp3s.length === 0 && txts.length ? " · " + txts.length + " letra(s) guardada(s)" : "") +
+      (trocados.length ? " · trocado: " + trocados.join(", ") : "") +
+      (ignorados ? " · " + ignorados + " duplicado(s) ignorado(s)" : ""));
+
+    if (state.current < 0 && state.queue.length) carregar(0, false);
+    // se a música que estava a tocar foi trocada por uma melhor, recarrega o áudio
+    if (trocouAtual) carregar(state.current, state.playing);
+    montarFila();
+    atualizarBotoes();
+  }
+
+  // Explica exatamente o que foi procurado e o que tem disponível,
+  // para o motivo da falha ficar óbvio na hora.
+  function mensagemSemLetra(it) {
+    var procurado = baseName(it.nome);
+    var html = 'Procurei um <strong>.txt</strong> chamado <strong>"' +
+      escapar(procurado) + '.txt"</strong> para casar com <strong>' + escapar(it.nome) + '</strong>. ';
+
+    if (!state.todasTxts.length) {
+      html += 'Nenhum arquivo <strong>.txt</strong> foi carregado até agora. ' +
+              'Abra a pasta que tem as letras, ou use o botão <strong>TXT</strong>.';
+      return html;
+    }
+
+    var perto = state.todasTxts.filter(function (t) {
+      var b = baseName(t.name);
+      return b !== procurado && (b.indexOf(procurado) >= 0 || procurado.indexOf(b) >= 0);
+    });
+
+    if (perto.length) {
+      html += 'Nomes parecidos: <strong>' +
+        escapar(perto.map(function (t) { return t.name; }).join(", ")) + '</strong>. ' +
+        'Você pode ligar a letra na mão na <strong>Fila</strong>.';
+      return html;
+    }
+
+    html += 'Letras carregadas: <strong>' +
+      escapar(state.todasTxts.map(function (t) { return t.name; }).join(", ")) +
+      '</strong>. Ligue a letra na mão pela <strong>Fila</strong>.';
+    return html;
+  }
+
+  // Escolhe na mão qual .txt pertence a uma música
+  function escolherLetra(i, valor) {    var it = state.queue[i];
+    if (!it) return;
+    if (!valor) { it.txt = null; it.nomeTxt = null; }
+    else {
+      var partes = valor.split("|||");
+      var alvo = rotaDe(it.mp3) === norm(partes[0]) ? norm(partes[0]) : partes[0];
+      var t = state.todasTxts.filter(function (x) {
+        return x.name === partes[1] && rotaDe(x) === alvo;
+      })[0];
+      if (!t) return;
+      it.txt = t;
+      it.nomeTxt = nomeDe(t);
+    }
+    montarFila();
+    if (state.current === i) carregar(i, state.playing);
+  }
+
+  function urlDe(i) {
+    var it = state.queue[i];
+    if (!it.url) it.url = URL.createObjectURL(it.mp3);
+    return it.url;
+  }
+
+  // Carrega a faixa i: monta a letra e prepara o áudio
+  function carregar(i, autoPlay) {
+    if (i < 0 || i >= state.queue.length) return;
+    state.current = i;
+    var it = state.queue[i];
+
+    state.offset = 0;
+    state.maxOffset = 0;
+    state.textDone = false;
+    state.iPausa = false;
+    state.iAtual = 0;
+    state.ancora = 0;
+    state.tRel = 0;
+    state.t0Ref = 0;
+    lastActive = -1;
+
+    if (it.txt) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        if (state.current !== i) return;
+        if (montarLetra(decodeText(reader.result))) {
+          medir();
+          zerarCronometro(0);
+          state.offset = state.lines.length ? state.lines[0].top - state.anchorY : 0;
+          pintar();
+          if (autoPlay) comecar();
+        }
+      };
+      reader.onerror = function () {
+        toast("Não consegui ler: " + it.nomeTxt);
+        if (autoPlay) comecar();
+      };
+      reader.readAsArrayBuffer(it.txt);
+    } else {
+      state.lines = [];
+      state.stanzas = [];
+      state.pesoTotal = 0;
+      state.iAtual = 0;
+      el.content.innerHTML = "";
+      el.msg.style.display = "flex";
+      el.msg.querySelector("h2").textContent = "Letra não encontrada";
+      el.msg.querySelector("p").innerHTML = mensagemSemLetra(it);
+    }
+
+    audio.src = urlDe(i);
+    audio.load();
+
+    // Se o arquivo não tocar (corrompido, codec não suportado), a letra
+    // continua rolando no tempo padrão em vez de travar na primeira linha.
+    state.semAudio = false;
+    clearTimeout(state.tidAudio);
+    state.tidAudio = setTimeout(function () {
+      if (state.current !== i) return;
+      if (!(isFinite(audio.duration) && audio.duration > 0)) {
+        state.semAudio = true;
+        if (state.playing) toast("Áudio indisponível — rolando no tempo padrão");
+      }
+    }, 2500);
+
+    if (autoPlay) comecar();
+    montarFila();
+    pintarTimer();
+  }
+
+  function irPara(i, autoPlay) {
+    if (state.marcando) cancelarMarcacao();
+    if (i === state.current) { if (autoPlay) comecar(); return; }
+    audio.pause();
+    state.playing = false;
+    el.playBtn.innerHTML = "&#9654; Play";
+    carregar(i, autoPlay);
+  }
+
+  function proximo(auto) {
+    if (!state.queue.length) return;
+    var i = (state.current + 1) % state.queue.length;
+    if (auto) toast("Próxima: " + state.queue[i].nome);
+    irPara(i, auto);
+  }
+
+  function anterior() {
+    if (!state.queue.length) return;
+    var i = (state.current - 1 + state.queue.length) % state.queue.length;
+    irPara(i, state.playing);
+  }
+
+  // ================== Transporte ==================
+  function comecar() {
+    if (!state.queue.length) return;
+    if (audio.paused && audio.currentTime === 0 && !state.iPausa) {
+      zerarCronometro(0);
+    }
+    state.iPausa = false;
+    state.playing = true;
+    state.textDone = false;
+    state.last = 0;
+    setStatus("tocando", "playing");
+    el.playBtn.innerHTML = "&#10073;&#10073; Pausa";
+    var p = audio.play();
+    if (p && p.catch) p.catch(function () { toast("Não consegui tocar o áudio."); });
+    if (!state.raf) state.raf = requestAnimationFrame(loop);
+  }
+
+  function pausar() {
+    state.playing = false;
+    state.iPausa = true;
+    audio.pause();
+    if (state.raf) { cancelAnimationFrame(state.raf); state.raf = null; }
+    el.playBtn.innerHTML = "&#9654; Play";
+    setStatus("pausado");
+  }
+
+  function pararTudo() {
+    state.playing = false;
+    audio.pause();
+    if (state.raf) { cancelAnimationFrame(state.raf); state.raf = null; }
+    el.playBtn.innerHTML = "&#9654; Play";
+  }
+
+  // ================== Eventos ==================
+  el.dirInput.addEventListener("change", function (e) { adicionarArquivos(e.target.files); });
+  el.mp3Input.addEventListener("change", function (e) { adicionarArquivos(e.target.files); });
+  el.txtInput.addEventListener("change", function (e) { adicionarArquivos(e.target.files); });
+
+  el.playBtn.addEventListener("click", function () {
+    if (state.playing) pausar();
+    else {
+      if (state.current < 0) return;
+      if (audio.currentTime >= (audio.duration || 0) - 0.15) audio.currentTime = 0;
+      comecar();
+    }
+  });
+
+  el.stopBtn.addEventListener("click", function () {
+    pararTudo();
+    audio.currentTime = 0;
+    state.iPausa = false;
+    zerarCronometro(0);
+    if (state.lines.length) state.offset = state.lines[0].top - state.anchorY;
+    pintar();
+    setStatus("parado");
+  });
+
+  el.restartBtn.addEventListener("click", function () {
+    audio.currentTime = 0;
+    state.iPausa = false;
+    zerarCronometro(0);
+    if (state.lines.length) state.offset = state.lines[0].top - state.anchorY;
+    pintar();
+    comecar();
+  });
+
+  // O ⚓ deixa de re-ancorar a linha que já está no ecrã (isso só rebobinava a
+  // letra ao início dessa linha e não corrigia um desvoio global). Agora volta
+  // aos instantes gravados no #tempos, desfazendo correcções manuais.
+  el.syncBtn.addEventListener("click", function () {
+    if (!state.lines.length) return;
+    if (!state.tempos || !state.tempos.length) {
+      toast("Esta letra não tem #tempos. Para sincronizar, clique na linha onde o cantor está.");
+      return;
+    }
+    var t = state.tempos;
+    var T = usandoMusica() ? audio.currentTime : state.tRel;
+    var i = 0;
+    for (var k = 0; k < t.length; k++) { if (t[k] <= T + 0.05) i = k; else break; }
+    state.ancora = i;
+    if (usandoMusica()) state.t0Ref = T - t[i];
+    state.tRel = 0;
+    state.iAtual = i;
+    state.lines.forEach(function (l, k) { l.el.classList.toggle("ancora", k === i); });
+    cronometrar(0);
+    pintar();
+    toast('Tempos gravados: "' + (state.lines[i].letra || "linha " + (i + 1)) + '"');
+  });
+
+  el.nextBtn.addEventListener("click", function () { proximo(true); });
+  // A app não pode escrever na pasta directamente, por isso a letra corrigida
+  // sai como download e o utilizador substitui o .txt onde quiser.
+  function guardarLetra() {
+    if (!state.textoBruto) return;
+    var t = state.queue[state.current];
+    var nome = (t && t.nomeTxt) || "letra.txt";
+    var blob = new Blob(["﻿" + state.textoBruto], { type: "text/plain;charset=utf-8" });
+    try {
+      var arq = new File([blob], nome, { type: "text/plain" });
+      if (navigator.canShare && navigator.canShare({ files: [arq] })) {
+        navigator.share({ files: [arq], title: nome }).catch(function () {});
+        return;
+      }
+    } catch (e) {}
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
+    toast('Letra guardada: ' + nome);
+  }
+
+  el.splitBtn.addEventListener("click", function () {
+    duplicarLinha(state.iAtual < 0 ? 0 : state.iAtual);
+  });
+  el.mergeBtn.addEventListener("click", function () {
+    juntarLinhas(state.iAtual < 0 ? 0 : state.iAtual);
+  });
+  el.saveTxtBtn.addEventListener("click", guardarLetra);
+  el.marcarBtn.addEventListener("click", function () {
+    if (state.marcando) terminarMarcacao(); else iniciarMarcacao();
+  });
+  el.prevBtn.addEventListener("click", anterior);
+
+  audio.addEventListener("ended", function () {
+    if (state.marcando) { terminarMarcacao(); return; }
+    proximo(true);
+  });
+  audio.addEventListener("error", function () {
+    if (state.current < 0) return;
+    state.semAudio = true;
+    if (state.playing) toast("Áudio indisponível — rolando no tempo padrão");
+  });
+  audio.addEventListener("loadedmetadata", pintarTimer);
+  audio.addEventListener("timeupdate", function () { if (!state.playing) pintarTimer(); });
+
+  el.queueBtn.addEventListener("click", function () {
+    el.queuePanel.classList.toggle("aberto");
+  });
+  el.qClose.addEventListener("click", function () { el.queuePanel.classList.remove("aberto"); });
+  el.qClear.addEventListener("click", function () {
+    if (confirm("Remover tudo?\n\nSome a fila, as letras carregadas e o áudio. Os seus ficheiros no disco não são apagados.")) {
+      limpar();
+      toast("Tudo removido");
+    }
+  });
+  el.clearBtn.addEventListener("click", function () {
+    if (confirm("Remover tudo?\n\nSome a fila, as letras carregadas e o áudio. Os seus ficheiros no disco não são apagados.")) {
+      limpar();
+      toast("Tudo removido");
+    }
+  });
+  el.qResolve.addEventListener("click", resolverTudo);
+  el.resolveBtn.addEventListener("click", function () { resolverTudo(); });
+
+  // ================== Volume do MP3 ==================
+  // Desliza de 100% até 0% (sem som). A letra continua rolando normalmente,
+  // então dá para zerar a música e usar só o teleprompter.
+  var volumeAnterior = 100;
+
+  function setVolume(v) {
+    v = Math.max(0, Math.min(100, Math.round(v)));
+    el.volume.value = v;
+    el.volumeValue.textContent = v + "%";
+    audio.volume = v / 100;
+    el.muteBtn.classList.toggle("mudo", v === 0);
+    el.muteBtn.innerHTML = v === 0 ? "&#128263;" : "&#128266;";
+    el.muteBtn.title = v === 0 ? "Voltar o som" : "Zerar o som";
+  }
+
+  el.volume.addEventListener("input", function () {
+    var v = +el.volume.value;
+    if (v > 0) volumeAnterior = v;   // guarda o último volume audível
+    setVolume(v);
+  });
+
+  el.muteBtn.addEventListener("click", function () {
+    var v = +el.volume.value;
+    if (v === 0) setVolume(volumeAnterior);
+    else { volumeAnterior = v; setVolume(0); }
+  });
+
+  function setSpeed(v) {
+    state.speed = Math.min(5, Math.max(0.2, Math.round(v * 20) / 20));
+    el.speedValue.textContent = state.speed.toFixed(2) + "x";
+  }
+  el.speedUp.addEventListener("click", function () { setSpeed(state.speed + 0.1); });
+  el.speedDown.addEventListener("click", function () { setSpeed(state.speed - 0.1); });
+  setSpeed(1);
+
+  // arrastar e soltar
+  ["dragenter", "dragover"].forEach(function (ev) {
+    el.stage.addEventListener(ev, function (e) { e.preventDefault(); el.stage.classList.add("drag"); });
+  });
+  ["dragleave", "drop"].forEach(function (ev) {
+    el.stage.addEventListener(ev, function (e) {
+      e.preventDefault();
+      if (ev === "dragleave" && e.relatedTarget && el.stage.contains(e.relatedTarget)) return;
+      el.stage.classList.remove("drag");
+    });
+  });
+  el.stage.addEventListener("drop", function (e) {
+    e.preventDefault();
+    if (e.dataTransfer && e.dataTransfer.files) adicionarArquivos(e.dataTransfer.files);
+  });
+
+  window.addEventListener("resize", function () { if (temLetra()) medir(); });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.target.tagName === "INPUT") return;
+
+    // No modo marcação o teclado marca tempos em vez de controlar o transporte.
+    if (state.marcando) {
+      if (e.code === "Space") { e.preventDefault(); marcarAgora(); }
+      else if (e.code === "Backspace" || e.code === "ArrowLeft") { e.preventDefault(); desfazerMarca(); }
+      else if (e.code === "Enter" || e.code === "NumpadEnter") { e.preventDefault(); terminarMarcacao(); }
+      else if (e.code === "Escape") { e.preventDefault(); cancelarMarcacao(); }
+      return;
+    }
+
+    if (e.code === "Space") { e.preventDefault(); if (!el.playBtn.disabled) el.playBtn.click(); }
+    if (e.code === "ArrowUp") { e.preventDefault(); el.speedUp.click(); }
+    if (e.code === "ArrowDown") { e.preventDefault(); el.speedDown.click(); }
+    if (e.code === "ArrowRight") { e.preventDefault(); if (!el.nextBtn.disabled) el.nextBtn.click(); }
+    if (e.code === "ArrowLeft") { e.preventDefault(); if (!el.prevBtn.disabled) el.prevBtn.click(); }
+  });
+
+  // ================== Início ==================
+  positionAnchor();
+  setVolume(100);
+  montarFila();
+  atualizarBotoes();
+  pintarTimer();
+  setStatus("parado");
+  // ---- v8: controles de toque ----
+  var fixarToque = false;
+  (function () {
+    var fixarBtn = document.getElementById("fixarBtn");
+    var tapBtn = document.getElementById("tapBtn");
+    if (fixarBtn) fixarBtn.addEventListener("click", function () {
+      fixarToque = !fixarToque;
+      fixarBtn.classList.toggle("ativo", fixarToque);
+      fixarBtn.innerHTML = fixarToque ? "&#128205; Fixar: ON" : "&#128205; Fixar linha";
+      toast(fixarToque ? "Toque numa linha para fixar o tempo dela" : "Modo fixar desligado");
+    });
+    if (tapBtn) {
+      tapBtn.addEventListener("click", function () {
+        if (state.marcando) marcarAgora();
+        else el.marcarBtn.click();
+      });
+      // Habilita o botão de toque junto com o Marcar
+      var obs = new MutationObserver(function () {
+        tapBtn.disabled = el.marcarBtn.disabled;
+        tapBtn.classList.toggle("ativo", state.marcando);
+        tapBtn.innerHTML = state.marcando ? "&#9654; TOQUE NO INÍCIO DA LINHA" : "&#127919; MARCAR";
+      });
+      obs.observe(el.marcarBtn, { attributes: true, attributeFilter: ["disabled", "class"], childList: true, subtree: true, characterData: true });
+    }
+  })();
+})();
+
+
+</script>
+  <button id="tapBtn" disabled>&#127919; MARCAR</button>
+</body>
+</html>
