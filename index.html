@@ -36,7 +36,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>TelepromptSimpoles v8</title>
+<title>TelepromptSimpoles v11 (teste)</title>
 <style>
   :root {
     --bg: #0b0d12;
@@ -201,6 +201,8 @@
     display: flex; align-items: baseline; gap: 16px;
   }
   .cifra .c2 { font-size: 19px; opacity: .7; font-weight: 700; }
+  .cifra.abs { display: block; position: relative; height: 27px; gap: 0; }
+  .cifra.abs > span { position: absolute; top: 0; white-space: pre; }
 
   .texto {
     font-size: 27px; line-height: 1.32; font-weight: 500;
@@ -356,7 +358,7 @@
 <header>
   <div class="row">
     <span class="brand">TelepromptSimpoles</span>
-    <span class="ver">v8 mobile</span>
+    <span class="ver">v11 teste</span>
 
     <div class="col">
       <span class="label">1 &middot; Pasta (mp3 + txt)</span>
@@ -413,7 +415,10 @@
     <button id="nextBtn" title="Próxima música" disabled>&#9654;&#9654;</button>
     <button id="splitBtn" title="Duplicar a linha que está no ecrã logo abaixo, com o texto intacto (cria um instante a meio caminho para a cópia)" disabled>&#9986; Duplicar</button>
     <button id="mergeBtn" title="Juntar a linha que está no ecrã com a seguinte numa só: X, Y (começa no instante de X e dura até ao fim de Y)" disabled>&#8853; Juntar</button>
+    <button id="undoBtn" title="Desfazer a última duplicação ou junção desta música" disabled>&#8630; Desfazer</button>
+    <button id="repetirBtn" class="ativo" title="Cada música toca duas vezes antes de passar para a próxima">&#128257; Repetir 1x: ON</button>
     <button id="saveTxtBtn" title="Guardar a letra como está no ecrã, já com as linhas duplicadas/juntadas e os tempos novos" disabled>&#11015; Guardar letra</button>
+    <button id="salvarBtn" title="Gravar de volta na pasta das músicas todas as letras com tempos marcados">&#128190; Salvar</button>
     <button id="syncBtn" title="Voltar aos tempos gravados no ficheiro (#tempos), desfazendo correções manuais. Para sincronizar a uma linha, clique na linha onde o cantor está. Shift+clique fixa o instante exacto dessa linha no áudio." disabled>&#9875; Sincronizar</button>
     <button id="marcarBtn" title="Modo marcação: toque a música e carregue em ESPAÇO no início de cada linha para gravar o instante exato (padrão karaokê). No fim grava #tempos no .txt." disabled>&#127919; Marcar</button>
     <button id="fixarBtn" title="Modo fixar: toque numa linha para fixar o instante exato dela no áudio (equivale ao Shift+clique)">&#128205; Fixar linha</button>
@@ -773,6 +778,7 @@
     var buffer = [];
     var idxEstrofe = -1;
     var pendente = null;   // linha de acordes à espera da letra de baixo
+    var pendenteCols = null;   // coluna de cada acorde dessa linha
 
     function fecharEstrofe() {
       if (!buffer.length) return;
@@ -783,7 +789,21 @@
         var div = document.createElement("div");
         div.className = "line";
 
-        if (p.acordes.length) {
+        var cifraEl = null;
+        var absoluta = !!(p.cols && p.raw != null &&
+          p.raw.replace(/\s+$/, "") === (p.letra || "").replace(/\s+$/, "") &&
+          p.cols.length === p.acordes.length);
+        if (absoluta && p.acordes.length) {
+          cifraEl = document.createElement("div");
+          cifraEl.className = "cifra abs";
+          p.acordes.forEach(function (tok, k) {
+            var sp = document.createElement("span");
+            if (k > 0) sp.className = "c2";
+            sp.textContent = tok;
+            cifraEl.appendChild(sp);
+          });
+          div.appendChild(cifraEl);
+        } else if (p.acordes.length) {
           var cifra = document.createElement("div");
           cifra.className = "cifra";
           cifra.appendChild(document.createTextNode(p.acordes[0]));
@@ -804,6 +824,7 @@
         box.appendChild(div);
         state.lines.push({
           el: div, acordes: p.acordes, letra: p.letra,
+          cols: p.cols || null, raw: p.raw || null, cifraEl: cifraEl,
           estrofe: idxEstrofe, top: 0, peso: 0, acum: 0
         });
       });
@@ -820,15 +841,17 @@
 
       // linha só com acordes: fica pendente para a letra de baixo
       var ac = soAcordes(bruta);
-      if (ac) { pendente = ac; continue; }
+      if (ac) { pendente = ac; pendenteCols = colunasAcordes(bruta); continue; }
 
       if (bruta.trim() === "") { fecharEstrofe(); continue; }
 
       var p = parseLinha(bruta);
-      if (pendente) { p.acordes = pendente.slice(); pendente = null; }
+      p.raw = bruta;
+      if (pendente) { p.acordes = pendente.slice(); p.cols = pendenteCols; pendente = null; pendenteCols = null; }
       buffer.push(p);
     }
     fecharEstrofe();
+    posicionarCifras();
 
     // pesos acumulados: o tempo de cada linha sai daqui
     var total = 0;
@@ -1038,6 +1061,7 @@
     var cruas = state.textoBruto.split("\n");
     escreverTempos(cruas, state.tempos);
     state.textoBruto = cruas.join("\n");
+    state.mudou = true;
     el.temposBadge.style.display = "inline-block";
     el.temposBadge.textContent = state.tempos.length + " tempos fixos";
     montarLetra(state.textoBruto);
@@ -1142,6 +1166,7 @@
       var cruas = state.textoBruto.split("\n");
       escreverTempos(cruas, state.tempos);
       state.textoBruto = cruas.join("\n");
+      state.mudou = true;
     }
     el.temposBadge.style.display = "inline-block";
     el.temposBadge.textContent = state.tempos.length + " tempos fixos";
@@ -1149,8 +1174,7 @@
     atualizarBotoes();
 
     if (state.tempos.length >= state.lines.length) {
-      toast("Marcação concluída: " + state.tempos.length + " tempos. Guardando o .txt…");
-      guardarLetra();
+      toast("Marcação concluída: " + state.tempos.length + " tempos. Clique em 💾 Salvar para gravar.");
     } else {
       toast("Marcadas " + state.tempos.length + " de " + state.lines.length +
             " linhas. Clique em \u2B07 Guardar letra para gravar o que marcou.");
@@ -1308,6 +1332,8 @@
     }
 
     state.textoBruto = cruas.join("\n");
+
+    state.mudou = true;
     if (montarLetra(state.textoBruto)) {
       reposicionar(i);
       toast('Linha duplicada: "' + ((state.lines[i] && state.lines[i].letra) || "").slice(0, 40) + '"');
@@ -1360,6 +1386,8 @@
     }
 
     state.textoBruto = cruas.join("\n");
+
+    state.mudou = true;
     if (montarLetra(state.textoBruto)) {
       reposicionar(i);
       toast('Linhas juntadas: "' + ((state.lines[i] && state.lines[i].letra) || "").slice(0, 48) + '"');
@@ -1453,7 +1481,7 @@
       btns.appendChild(bFix);
       btns.appendChild(botaoMini("▲", "Mover para cima", function () { mover(i, -1); }));
       btns.appendChild(botaoMini("▼", "Mover para baixo", function () { mover(i, 1); }));
-      btns.appendChild(botaoMini("×", "Remover", function () { remover(i); }));
+      btns.appendChild(botaoMini("×", "Remover da fila (o arquivo no pendrive não é apagado)", function () { if (confirm("Remover esta música da fila?\n\nO arquivo no pendrive não é apagado.")) remover(i); }));
       li.appendChild(btns);
 
       li.addEventListener("click", function (e) {
@@ -1765,6 +1793,7 @@
   // Carrega a faixa i: monta a letra e prepara o áudio
   function carregar(i, autoPlay) {
     if (i < 0 || i >= state.queue.length) return;
+    capturarAlteracoes();
     state.current = i;
     var it = state.queue[i];
 
@@ -1782,7 +1811,7 @@
       var reader = new FileReader();
       reader.onload = function () {
         if (state.current !== i) return;
-        if (montarLetra(decodeText(reader.result))) {
+        if (montarLetra(it.textoEditado != null ? it.textoEditado : decodeText(reader.result))) {
           medir();
           zerarCronometro(0);
           state.offset = state.lines.length ? state.lines[0].top - state.anchorY : 0;
@@ -1794,7 +1823,8 @@
         toast("Não consegui ler: " + it.nomeTxt);
         if (autoPlay) comecar();
       };
-      reader.readAsArrayBuffer(it.txt);
+      // Música já editada: usa a cópia da memória (o arquivo em disco pode ter sido regravado)
+      if (it.textoEditado != null) reader.onload(); else reader.readAsArrayBuffer(it.txt);
     } else {
       state.lines = [];
       state.stanzas = [];
@@ -1962,10 +1992,10 @@
   }
 
   el.splitBtn.addEventListener("click", function () {
-    duplicarLinha(state.iAtual < 0 ? 0 : state.iAtual);
+    comDesfazer(duplicarLinha, state.iAtual < 0 ? 0 : state.iAtual);
   });
   el.mergeBtn.addEventListener("click", function () {
-    juntarLinhas(state.iAtual < 0 ? 0 : state.iAtual);
+    comDesfazer(juntarLinhas, state.iAtual < 0 ? 0 : state.iAtual);
   });
   el.saveTxtBtn.addEventListener("click", guardarLetra);
   el.marcarBtn.addEventListener("click", function () {
@@ -1975,6 +2005,12 @@
 
   audio.addEventListener("ended", function () {
     if (state.marcando) { terminarMarcacao(); return; }
+    if (repetirUma && repetiuDe !== state.current) {
+      repetiuDe = state.current;
+      el.restartBtn.click();
+      return;
+    }
+    repetiuDe = -1;
     proximo(true);
   });
   audio.addEventListener("error", function () {
@@ -1990,13 +2026,13 @@
   });
   el.qClose.addEventListener("click", function () { el.queuePanel.classList.remove("aberto"); });
   el.qClear.addEventListener("click", function () {
-    if (confirm("Remover tudo?\n\nSome a fila, as letras carregadas e o áudio. Os seus ficheiros no disco não são apagados.")) {
+    if (confirmarLimpeza()) {
       limpar();
       toast("Tudo removido");
     }
   });
   el.clearBtn.addEventListener("click", function () {
-    if (confirm("Remover tudo?\n\nSome a fila, as letras carregadas e o áudio. Os seus ficheiros no disco não são apagados.")) {
+    if (confirmarLimpeza()) {
       limpar();
       toast("Tudo removido");
     }
@@ -2108,6 +2144,145 @@
       obs.observe(el.marcarBtn, { attributes: true, attributeFilter: ["disabled", "class"], childList: true, subtree: true, characterData: true });
     }
   })();
+
+  // ---- v9 (teste): desfazer duplicar/juntar e repetir uma vez ----
+  var pilhaDesfazer = [];
+  var repetirUma = true;
+  var repetiuDe = -1;
+
+  function comDesfazer(fn, pos) {
+    var antes = state.textoBruto;
+    var musica = state.current;
+    fn(pos);
+    if (state.textoBruto && state.textoBruto !== antes) {
+      pilhaDesfazer.push({ musica: musica, texto: antes, pos: pos });
+      if (pilhaDesfazer.length > 50) pilhaDesfazer.shift();
+    }
+    atualizarDesfazer();
+  }
+  function atualizarDesfazer() {
+    var b = document.getElementById("undoBtn");
+    if (b) b.disabled = !pilhaDesfazer.length;
+  }
+  (function () {
+    var undoBtn = document.getElementById("undoBtn");
+    var repetirBtn = document.getElementById("repetirBtn");
+    if (undoBtn) undoBtn.addEventListener("click", function () {
+      var ult = pilhaDesfazer[pilhaDesfazer.length - 1];
+      if (!ult) return;
+      if (ult.musica !== state.current) {
+        toast("A última alteração é de outra música. Volte a ela para desfazer.");
+        return;
+      }
+      pilhaDesfazer.pop();
+      state.textoBruto = ult.texto;
+      state.mudou = true;
+      if (montarLetra(ult.texto)) { reposicionar(ult.pos); toast("Alteração desfeita"); }
+      atualizarDesfazer();
+    });
+    if (repetirBtn) repetirBtn.addEventListener("click", function () {
+      repetirUma = !repetirUma;
+      repetirBtn.classList.toggle("ativo", repetirUma);
+      repetirBtn.innerHTML = repetirUma ? "&#128257; Repetir 1x: ON" : "&#128257; Repetir 1x: OFF";
+      toast(repetirUma ? "Cada música toca duas vezes" : "Repetição desligada");
+    });
+    atualizarDesfazer();
+  })();
+
+  // ---- v10 (teste): acordes alinhados pela coluna do .txt ----
+  // Coluna de cada acorde numa linha de cifra (mesmo critério de soAcordes).
+  function colunasAcordes(bruta) {
+    var s = bruta.replace(/\s+$/, "").replace(/[()\[\]|]/g, " ");
+    var re = /\S+/g, m, out = [];
+    while ((m = re.exec(s))) out.push({ tok: m[0], col: m.index });
+    return out;
+  }
+  var _medidor = document.createElement("canvas").getContext("2d");
+  // Põe cada acorde na distância exata do início da letra até a coluna dele.
+  function posicionarCifras() {
+    state.lines.forEach(function (l) {
+      if (!l.cifraEl || !l.cols || !l.cols.length || l.raw == null) return;
+      var txtEl = l.el.querySelector(".texto");
+      if (!txtEl) return;
+      _medidor.font = getComputedStyle(txtEl).font;
+      var spans = l.cifraEl.children;
+      l.cols.forEach(function (c, k) {
+        var x = _medidor.measureText(l.raw.slice(0, c.col)).width;
+        if (spans[k]) spans[k].style.left = x + "px";
+      });
+    });
+  }
+
+  // ---- v11 (teste): SALVAR grava de volta na pasta das músicas ----
+  var pastaSalva = null;
+
+  // Copia para a fila o texto editado da música atual, se houve alteração.
+  function capturarAlteracoes() {
+    var it = state.queue[state.current];
+    if (state.mudou && it && state.textoBruto) {
+      it.textoEditado = state.textoBruto;
+      it.alterado = true;
+    }
+    state.mudou = false;
+  }
+  function haAlteracoes() {
+    capturarAlteracoes();
+    return state.queue.some(function (it) { return !!it.alterado; });
+  }
+  function confirmarLimpeza() {
+    var extra = haAlteracoes() ? "\n\nATENÇÃO: há tempos marcados que ainda não foram salvos." : "";
+    return confirm("Remover tudo?\n\nSome a fila, as letras carregadas e o áudio. Os seus ficheiros no disco não são apagados." + extra);
+  }
+  // Grava o .txt na mesma pasta de origem, seguindo o caminho dentro da pasta escolhida.
+  async function gravarNaPasta(raiz, it) {
+    var partes = (it.txt && it.txt.webkitRelativePath) ? it.txt.webkitRelativePath.split("/") : [];
+    var nome = it.nomeTxt || "letra.txt";
+    var dir = raiz;
+    if (partes.length >= 2) {
+      nome = partes[partes.length - 1];
+      for (var k = 1; k < partes.length - 1; k++) dir = await dir.getDirectoryHandle(partes[k]);
+    }
+    var fh = await dir.getFileHandle(nome, { create: true });
+    var w = await fh.createWritable();
+    await w.write("\ufeff" + it.textoEditado);
+    await w.close();
+  }
+  function baixarTxt(it) {
+    var blob = new Blob(["\ufeff" + it.textoEditado], { type: "text/plain;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = it.nomeTxt || "letra.txt";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
+  }
+  async function salvarTudo() {
+    capturarAlteracoes();
+    var lista = state.queue.filter(function (it) { return it.alterado; });
+    if (!lista.length) { toast("Nada para salvar."); return; }
+    if (window.showDirectoryPicker) {
+      try {
+        if (!pastaSalva) pastaSalva = await window.showDirectoryPicker({ mode: "readwrite" });
+        for (var i = 0; i < lista.length; i++) await gravarNaPasta(pastaSalva, lista[i]);
+      } catch (e) {
+        if (e.name === "AbortError") return;
+        pastaSalva = null;
+        toast("Não consegui gravar: escolha a pasta onde estão as músicas e tente de novo.");
+        return;
+      }
+    } else {
+      lista.forEach(baixarTxt);
+    }
+    lista.forEach(function (it) { it.alterado = false; });
+    toast(lista.length + " letra(s) salva(s)");
+  }
+  var salvarBtn = document.getElementById("salvarBtn");
+  if (salvarBtn) salvarBtn.addEventListener("click", salvarTudo);
+
+  // Fecha a aba com alterações não salvas: o navegador pergunta antes.
+  window.addEventListener("beforeunload", function (e) {
+    if (haAlteracoes()) { e.preventDefault(); e.returnValue = ""; }
+  });
 })();
 
 
