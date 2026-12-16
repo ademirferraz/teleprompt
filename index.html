@@ -36,7 +36,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>TelepromptSimpoles v11 (teste)</title>
+<title>TelepromptSimpoles v12 (teste)</title>
 <style>
   :root {
     --bg: #0b0d12;
@@ -351,6 +351,32 @@
     .filebtn, header button { flex: 1 1 calc(50% - 6px); }
     #volume, .volume { width: 100%; }
   }
+
+  /* ---- v12: tela livre; controles no menu (PC e celular) ---- */
+  header { display: none; }
+  #barraRapida {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+    padding: 8px 10px; background: var(--panel); border-top: 1px solid var(--line);
+  }
+  #barraRapida button { min-height: 44px; padding: 0 14px; font-size: 15px; }
+  #barraRapida #trackInfo { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: #9fb4c9; }
+  #menuPainel {
+    position: fixed; top: 0; bottom: 0; left: 0; width: min(380px, 92vw);
+    background: var(--panel); border-right: 1px solid var(--line);
+    transform: translateX(-102%); transition: transform .2s ease;
+    z-index: 80; overflow-y: auto; box-shadow: 4px 0 24px rgba(0,0,0,.5);
+  }
+  #menuPainel.aberto { transform: none; }
+  #menuPainel .menuTopo { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; font-weight: 800; letter-spacing: 1px; border-bottom: 1px solid var(--line); }
+  #menuPainel .menuFechar { min-width: 44px; min-height: 44px; font-size: 22px; }
+  #menuPainel .menuCorpo { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+  #menuPainel .menuCorpo > * { max-width: 100%; }
+  #menuPainel .menuCorpo button, #menuPainel .menuCorpo .filebtn { width: 100%; min-height: 44px; justify-content: center; }
+  #menuPainel .menuCorpo .col, #menuPainel .menuCorpo .row { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+  #menuPainel .menuCorpo .brand { display: none; }
+  #menuPainel .menuCorpo .ver { display: none; }
+  #menuPainel .menuCorpo #trackInfo { display: none; }
+  #btnMenu { min-width: 96px; font-weight: 800; }
 </style>
 </head>
 <body>
@@ -358,7 +384,7 @@
 <header>
   <div class="row">
     <span class="brand">TelepromptSimpoles</span>
-    <span class="ver">v11 teste</span>
+    <span class="ver">v12 teste</span>
 
     <div class="col">
       <span class="label">1 &middot; Pasta (mp3 + txt)</span>
@@ -2283,6 +2309,40 @@
   window.addEventListener("beforeunload", function (e) {
     if (haAlteracoes()) { e.preventDefault(); e.returnValue = ""; }
   });
+
+  // ---- v12 (teste): reorganização da tela (menu + barra inferior) ----
+  (function montarMenu() {
+    var header = document.querySelector("header");
+    if (!header) return;
+    var painel = document.createElement("aside");
+    painel.id = "menuPainel";
+    var topo = document.createElement("div");
+    topo.className = "menuTopo";
+    topo.textContent = "Menu";
+    var fechar = document.createElement("button");
+    fechar.className = "menuFechar";
+    fechar.textContent = "×";
+    fechar.addEventListener("click", function () { painel.classList.remove("aberto"); });
+    topo.appendChild(fechar);
+    painel.appendChild(topo);
+    var corpo = document.createElement("div");
+    corpo.className = "menuCorpo";
+    while (header.firstChild) corpo.appendChild(header.firstChild);
+    painel.appendChild(corpo);
+    document.body.appendChild(painel);
+
+    var barra = document.createElement("div");
+    barra.id = "barraRapida";
+    var btnMenu = document.createElement("button");
+    btnMenu.id = "btnMenu";
+    btnMenu.innerHTML = "&#9776; Menu";
+    btnMenu.addEventListener("click", function () { painel.classList.toggle("aberto"); });
+    barra.appendChild(btnMenu);
+    barra.appendChild(document.getElementById("playBtn"));
+    barra.appendChild(document.getElementById("stopBtn"));
+    barra.appendChild(document.getElementById("trackInfo"));
+    document.body.appendChild(barra);
+  })();
 })();
 
 
